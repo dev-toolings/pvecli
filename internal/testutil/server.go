@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -23,6 +24,8 @@ type Server struct {
 	// call sequence — which is how the mutation contract of PRD §5.3 gets
 	// verified later (pre-read → write → poll → post-read).
 	Requests []string
+
+	mu sync.Mutex
 }
 
 // New starts a server. routes maps "METHOD /api2/json/path" to a fixture file
@@ -33,7 +36,9 @@ func New(t *testing.T, dir string, routes map[string]string) *Server {
 	s := &Server{}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + r.URL.Path
+		s.mu.Lock()
 		s.Requests = append(s.Requests, key)
+		s.mu.Unlock()
 
 		fixture, ok := routes[key]
 		if !ok {

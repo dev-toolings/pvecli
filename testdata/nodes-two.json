@@ -1,0 +1,6 @@
+{
+  "data": [
+    {"node": "pve", "status": "online"},
+    {"node": "pve2", "status": "online"}
+  ]
+}

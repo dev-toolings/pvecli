@@ -46,6 +46,12 @@ type Guest struct {
 	MaxDisk int64 `json:"maxdisk,omitempty"`
 	Uptime  int64 `json:"uptime,omitempty"`
 
+	// MemReal is filled by pvecli, not by the API: what a VM really uses
+	// (MemTotal minus MemAvailable), read through the guest agent. Mem stays
+	// the API figure, page cache included. Zero when the agent did not answer.
+	// Not named memused: scripts/pve-availmem-patch adds that key to the API.
+	MemReal int64 `json:"memreal,omitempty"`
+
 	// Tags is a semicolon-separated list, not an array.
 	Tags string `json:"tags,omitempty"`
 	// Lock is non-empty while a task holds the guest.
@@ -232,6 +238,10 @@ type GuestStatus struct {
 	// back short of inflating the balloon, so this stays near MaxMem even when
 	// the guest considers the page reclaimable. Absent on LXC.
 	MemHost int64 `json:"memhost,omitempty"`
+
+	// MemReal is filled by pvecli, as on Guest: the agent's figure, without the
+	// page cache. Zero when the agent did not answer.
+	MemReal int64 `json:"memreal,omitempty"`
 
 	// BalloonMin is the floor PVE's auto-ballooning may shrink the guest to,
 	// in bytes: the `balloon` config key, present only when it is below
