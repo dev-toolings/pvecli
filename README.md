@@ -447,7 +447,16 @@ pvecli vm show 211
 pvecli vm mem 211                       # ce que l'invité appelle disponible, pas ce que le ballon compte
 pvecli storage content local --content iso
 pvecli task ls --running
+pvecli task ls --all --errors --since 24h
+pvecli task ls --all --vmid 211
+pvecli task log '<UPID>' --follow --tail 20
 ```
+
+The task table shows the node and the full UPID. `task show`, `task log` and
+`task wait` use the node embedded in that ID. `task log --follow` writes log
+lines to stdout, reports the final result on stderr and exits with code 4 if
+the task fails. The VMID filter matches the task's target. For a backup job
+covering multiple guests, search without the VMID filter and consult its log.
 
 `vm mem` mérite un mot, parce qu'il répond à une question que le reste ne
 répond pas. Proxmox dérive la mémoire d'une VM de virtio-balloon, `total_mem`

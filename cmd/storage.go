@@ -1,11 +1,16 @@
 package cmd
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dev-toolings/pvecli/internal/output"
+	"github.com/dev-toolings/pvecli/internal/pve"
+	"github.com/dev-toolings/pvecli/internal/service"
 	"github.com/spf13/cobra"
 )
 
@@ -214,7 +219,7 @@ socle que réutiliseront la complétion dynamique (PVX-053) et « iac drift »
 func newTaskCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "task",
-		Short: "Consulte les tâches du nœud et leurs journaux",
+		Short: "Consulte les tâches Proxmox et leurs journaux",
 		Long: `Liste, décrit et lit le journal des tâches.
 
 L'interface web n'est qu'un client de la même API : chacun de tes clics laisse
@@ -228,16 +233,26 @@ endpoint appeler pour reproduire une action de l'UI.`,
 
 func newTaskListCmd() *cobra.Command {
 	var (
-		running bool
-		limit   int
+		filters pve.TaskListOptions
+		all     bool
+		since   time.Duration
 	)
 
 	c := &cobra.Command{
 		Use:     "ls",
 		Aliases: []string{"list"},
-		Short:   "Liste les tâches (GET /nodes/{node}/tasks)",
+		Short:   "Liste les tâches d'un nœud ou du cluster",
 		Args:    usage(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if filters.Limit < 0 || filters.VMID < 0 {
+				return &exitError{code: pve.ExitUsage, msg: "--limit et --vmid doivent être positifs ou nuls"}
+			}
+			if cmd.Flags().Changed("since") && since <= 0 {
+				return &exitError{code: pve.ExitUsage, msg: "--since attend une durée positive, par exemple 24h"}
+			}
+			if filters.Errors && filters.Running {
+				return &exitError{code: pve.ExitUsage, msg: "--errors et --running ne se combinent pas"}
+			}
 			opts, err := renderOptions(cmd)
 			if err != nil {
 				return err
@@ -246,17 +261,37 @@ func newTaskListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			node, err := targetNode(cmd, nil)
+			nodes, err := targetNodes(cmd, client, all)
 			if err != nil {
 				return err
 			}
 
-			tasks, err := client.Tasks(cmd.Context(), node, running, limit)
-			if err != nil {
-				return err
+			query := filters
+			if since > 0 {
+				query.SinceUnix = time.Now().Add(-since).Unix()
+			}
+			var tasks []pve.Task
+			for _, node := range nodes {
+				found, err := client.Tasks(cmd.Context(), node, query)
+				if err != nil {
+					return fmt.Errorf("tâches de %s : %w", node, err)
+				}
+				for i := range found {
+					found[i].Node = node
+				}
+				tasks = append(tasks, found...)
+			}
+			if all {
+				slices.SortStableFunc(tasks, func(a, b pve.Task) int {
+					return cmp.Compare(max(b.EndTime, b.StartTime), max(a.EndTime, a.StartTime))
+				})
+				if query.Limit == 0 {
+					query.Limit = 50 // Default page size of the per-node API.
+				}
+				tasks = tasks[:min(len(tasks), query.Limit)]
 			}
 
-			rows := output.Rows{Headers: []string{"UPID", "TYPE", "CIBLE", "UTILISATEUR", "DÉBUT", "DURÉE", "STATUT"}}
+			rows := output.Rows{Headers: []string{"NŒUD", "UPID", "TYPE", "CIBLE", "UTILISATEUR", "DÉBUT", "DURÉE", "STATUT"}}
 			for _, t := range tasks {
 				duration := "en cours"
 				if t.EndTime > 0 {
@@ -266,31 +301,23 @@ func newTaskListCmd() *cobra.Command {
 					}
 				}
 				rows.Cells = append(rows.Cells, []string{
-					shortUPID(t.UPID), t.Type, firstNonEmpty(t.ID, "—"), t.User,
+					t.Node, t.UPID, t.Type, firstNonEmpty(t.ID, "—"), t.User,
 					output.Timestamp(t.StartTime), duration,
 					firstNonEmpty(t.ExitStatus, t.Status, "—"),
 				})
 			}
-			// The table truncates the UPID; -o json always carries it whole,
-			// because that is the form every other endpoint needs.
 			return output.Render(cmd.OutOrStdout(), opts, tasks, rows)
 		},
 	}
 
-	c.Flags().BoolVar(&running, "running", false, "ne garde que les tâches actives")
-	c.Flags().IntVar(&limit, "limit", 25, "nombre maximum de tâches")
+	c.Flags().BoolVar(&filters.Running, "running", false, "ne garde que les tâches actives")
+	c.Flags().BoolVar(&all, "all", false, "interroge tous les nœuds")
+	c.Flags().BoolVar(&filters.Errors, "errors", false, "ne garde que les tâches en échec")
+	c.Flags().DurationVar(&since, "since", 0, "ne garde que les tâches commencées dans cette période (ex. 24h)")
+	c.Flags().IntVar(&filters.VMID, "vmid", 0, "ne garde que les tâches dont la cible est ce VMID")
+	c.Flags().IntVar(&filters.Limit, "limit", 25, "nombre maximum de tâches")
 	addRenderFlags(c)
 	return c
-}
-
-// shortUPID keeps the discriminating parts of a UPID for a table: its type and
-// its target. The whole thing is 90 characters of mostly hexadecimal.
-func shortUPID(upid string) string {
-	parts := strings.Split(upid, ":")
-	if len(parts) < 7 {
-		return upid
-	}
-	return fmt.Sprintf("…%s:%s:%s", parts[2], parts[5], parts[6])
 }
 
 func newTaskShowCmd() *cobra.Command {
@@ -299,6 +326,10 @@ func newTaskShowCmd() *cobra.Command {
 		Short: "État d'une tâche (GET /nodes/{node}/tasks/{upid}/status)",
 		Args:  usage(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			upid, err := pve.ParseUPID(args[0])
+			if err != nil {
+				return &exitError{code: pve.ExitUsage, msg: err.Error()}
+			}
 			opts, err := renderOptions(cmd)
 			if err != nil {
 				return err
@@ -307,12 +338,7 @@ func newTaskShowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			node, err := targetNode(cmd, nil)
-			if err != nil {
-				return err
-			}
-
-			t, err := client.TaskStatus(cmd.Context(), node, args[0])
+			t, err := client.TaskStatus(cmd.Context(), upid.Node, upid.String())
 			if err != nil {
 				return err
 			}
@@ -335,33 +361,104 @@ func newTaskShowCmd() *cobra.Command {
 }
 
 func newTaskLogCmd() *cobra.Command {
-	var tail int
+	var (
+		tail   int
+		follow bool
+	)
 
 	c := &cobra.Command{
 		Use:   "log <upid>",
 		Short: "Journal d'une tâche (GET /nodes/{node}/tasks/{upid}/log)",
 		Args:  usage(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if tail < 0 {
+				return &exitError{code: pve.ExitUsage, msg: "--tail doit être positif ou nul"}
+			}
+			upid, err := pve.ParseUPID(args[0])
+			if err != nil {
+				return &exitError{code: pve.ExitUsage, msg: err.Error()}
+			}
 			client, err := newClient(cmd)
 			if err != nil {
 				return err
 			}
-			node, err := targetNode(cmd, nil)
-			if err != nil {
-				return err
-			}
-
-			lines, err := client.TaskLog(cmd.Context(), node, args[0], tail)
-			if err != nil {
-				return err
-			}
-			for _, l := range lines {
-				_, _ = fmt.Fprintln(cmd.OutOrStdout(), l.Text)
-			}
-			return nil
+			return readTaskLog(cmd, client, upid, tail, follow)
 		},
 	}
 
-	c.Flags().IntVar(&tail, "tail", 0, "ne montre que les N dernières lignes")
+	c.Flags().IntVar(&tail, "tail", 0, "commence aux N dernières lignes")
+	c.Flags().BoolVar(&follow, "follow", false, "suit les nouvelles lignes jusqu'au résultat de la tâche")
 	return c
+}
+
+func readTaskLog(cmd *cobra.Command, client *pve.Client, upid *pve.UPID, tail int, follow bool) error {
+	const pageSize = 200
+	ctx, out := cmd.Context(), cmd.OutOrStdout()
+	start := 0
+	end := 0
+	if tail > 0 {
+		_, total, err := client.TaskLogPage(ctx, upid.Node, upid.String(), 0, 1)
+		if err != nil {
+			return err
+		}
+		start, end = max(0, total-tail), total
+	}
+
+	for {
+		var task *pve.Task
+		if follow {
+			var err error
+			task, err = client.TaskStatus(ctx, upid.Node, upid.String())
+			if err != nil {
+				return err
+			}
+		}
+		for {
+			limit := pageSize
+			if !follow && tail > 0 {
+				limit = min(limit, end-start)
+				if limit <= 0 {
+					break
+				}
+			}
+			lines, total, err := client.TaskLogPage(ctx, upid.Node, upid.String(), start, limit)
+			if err != nil {
+				return err
+			}
+			// An empty Proxmox log has a synthetic line at offset zero. While
+			// the task is running, keep the cursor at zero for the first real line.
+			if task != nil && task.Status != "stopped" && start == 0 && total == 1 &&
+				len(lines) == 1 && lines[0].N == 1 && lines[0].Text == "no content" {
+				break
+			}
+			previous := start
+			for _, line := range lines {
+				if line.N <= start {
+					continue
+				}
+				if _, err := fmt.Fprintln(out, line.Text); err != nil {
+					return err
+				}
+				start = line.N
+			}
+			if start >= total || start == previous {
+				break
+			}
+		}
+		if !follow {
+			return nil
+		}
+		if task.Status == "stopped" {
+			if !task.Succeeded() {
+				return &service.TaskError{UPID: upid.String(), Msg: fmt.Sprintf("la tâche %s a échoué : %s", upid.Type, task.ExitStatus)}
+			}
+			_, err := fmt.Fprintf(cmd.ErrOrStderr(), "%s %s : %s\n", upid.Type, upid.ID, task.ExitStatus)
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
 }
