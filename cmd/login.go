@@ -94,31 +94,8 @@ Endpoints : POST /access/ticket, POST /access/users, POST /access/users/{id}/tok
 				return err
 			}
 
-			timeout, _ := cmd.Flags().GetDuration("timeout")
-			verbosity, _ := cmd.Flags().GetCount("verbose")
-			accessID := os.Getenv(config.EnvAccessClientID)
-			accessSecret := os.Getenv(config.EnvAccessClientSecret)
-			// Le mot de passe est confié au traceur pour qu'il le masque partout
-			// où il pourrait ressortir : un corps de requête, une URL de
-			// redirection, un message d'erreur renvoyé par le nœud.
-			tracer := log.New(cmd.ErrOrStderr(), log.LevelFor(verbosity), password, accessSecret)
-
-			opts := pve.Options{
-				Endpoint:           eff.Endpoint,
-				Timeout:            timeout,
-				AccessClientID:     accessID,
-				AccessClientSecret: accessSecret,
-				Trace:              traceOrNil(tracer),
-				Trust: pve.TrustOptions{
-					Fingerprint: eff.TLS.Fingerprint,
-					CAFile:      eff.TLS.CAFile,
-					ServerName:  eff.TLS.ServerName,
-					Insecure:    eff.Insecure,
-				},
-			}
-
 			out := cmd.OutOrStdout()
-			ticket, client, err := pve.Login(cmd.Context(), opts, user, password)
+			ticket, client, err := loginClient(cmd, eff, user, password)
 			if err != nil {
 				return err
 			}
@@ -204,6 +181,26 @@ conserve pas en clair. Si tu ne l'as plus, révoque-le et relance :
 	f.StringVar(&aclPath, "path", defaultBootstrapPath, "chemin sur lequel l'ACL est posée")
 	f.BoolVar(&writeConf, "write-config", true, "enregistrer le token_id dans la configuration")
 	return c
+}
+
+func loginClient(cmd *cobra.Command, eff *config.Effective, user, password string) (*pve.Ticket, *pve.Client, error) {
+	timeout, _ := cmd.Flags().GetDuration("timeout")
+	verbosity, _ := cmd.Flags().GetCount("verbose")
+	accessSecret := os.Getenv(config.EnvAccessClientSecret)
+	tracer := log.New(cmd.ErrOrStderr(), log.LevelFor(verbosity), password, accessSecret)
+	return pve.Login(cmd.Context(), pve.Options{
+		Endpoint:           eff.Endpoint,
+		Timeout:            timeout,
+		AccessClientID:     os.Getenv(config.EnvAccessClientID),
+		AccessClientSecret: accessSecret,
+		Trace:              traceOrNil(tracer),
+		Trust: pve.TrustOptions{
+			Fingerprint: eff.TLS.Fingerprint,
+			CAFile:      eff.TLS.CAFile,
+			ServerName:  eff.TLS.ServerName,
+			Insecure:    eff.Insecure,
+		},
+	}, user, password)
 }
 
 func etatCree(created bool) string {

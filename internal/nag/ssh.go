@@ -19,8 +19,10 @@ import (
 // operator's existing way into their hypervisor keeps working, and pvecli does
 // not become a second place where host keys are trusted.
 type SSH struct {
-	Host string
-	User string
+	Host           string
+	User           string
+	Identity       string
+	IdentitiesOnly bool
 }
 
 // Target is what appears in messages: what pvecli is about to log into.
@@ -60,6 +62,41 @@ func (s SSH) Runner() Runner {
 // would look exactly like a hung command. ServerAlive keeps a long, quiet
 // dpkg postinst from being cut by a NAT that drops idle TCP.
 func (s SSH) Run(ctx context.Context, script string, stdout, stderr io.Writer) error {
+	return s.run(ctx, script, stdout, stderr, nil)
+}
+
+// VerifyIdentity checks that the advertised public key completed OpenSSH
+// authentication, even when an existing SSH config offers other keys.
+func (s SSH) VerifyIdentity(ctx context.Context, script, fingerprint string) error {
+	s.IdentitiesOnly = true
+	var transcript bytes.Buffer
+	if err := s.run(ctx, script, io.Discard, &transcript, []string{
+		"-v", "-o", "ControlPath=none", "-o", "StrictHostKeyChecking=yes",
+		"-o", "PreferredAuthentications=publickey",
+	}); err != nil {
+		return err
+	}
+	transcriptResult := false
+	for line := range bytes.SplitSeq(transcript.Bytes(), []byte("\n")) {
+		if accepted, ok := bytes.CutPrefix(line, []byte("debug1: Server accepts key: ")); ok {
+			// A later key may be accepted if signing with this one fails.
+			fingerprintFound := false
+			for _, field := range bytes.Fields(accepted) {
+				if string(field) == fingerprint {
+					fingerprintFound = true
+					break
+				}
+			}
+			transcriptResult = fingerprintFound
+		}
+	}
+	if !transcriptResult {
+		return fmt.Errorf("OpenSSH n'a pas confirmé l'authentification avec la clé dédiée sur %s", s.Target())
+	}
+	return nil
+}
+
+func (s SSH) run(ctx context.Context, script string, stdout, stderr io.Writer, options []string) error {
 	var errBuf bytes.Buffer
 	errOut := io.Writer(&errBuf)
 	if stderr != nil {
@@ -69,12 +106,33 @@ func (s SSH) Run(ctx context.Context, script string, stdout, stderr io.Writer) e
 		stdout = io.Discard
 	}
 
-	c := exec.CommandContext(ctx, "ssh",
+	args := []string{
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=10",
 		"-o", "ServerAliveInterval=15",
 		"-o", "ServerAliveCountMax=40",
-		s.Target(), "sh", "-s")
+	}
+	if s.Identity != "" {
+		args = append(args, "-i", s.Identity)
+		if s.IdentitiesOnly {
+			args = append(args, "-o", "IdentitiesOnly=yes")
+		} else {
+			// Supplying -i replaces OpenSSH's implicit IdentityFile defaults.
+			// Include its effective identities so the old access still works.
+			config, err := exec.CommandContext(ctx, "ssh", "-G", "--", s.Target()).Output()
+			if err != nil {
+				return fmt.Errorf("lecture des identités OpenSSH de %s : %w", s.Target(), err)
+			}
+			for line := range bytes.SplitSeq(config, []byte("\n")) {
+				if file, ok := bytes.CutPrefix(line, []byte("identityfile ")); ok && len(file) != 0 && string(file) != s.Identity {
+					args = append(args, "-i", string(file))
+				}
+			}
+		}
+	}
+	args = append(args, options...)
+	args = append(args, "--", s.Target(), "sh", "-s")
+	c := exec.CommandContext(ctx, "ssh", args...)
 	c.Stdin = strings.NewReader(script)
 	c.Stdout = stdout
 	c.Stderr = errOut

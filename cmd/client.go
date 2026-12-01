@@ -21,7 +21,10 @@ func newClient(cmd *cobra.Command) (*pve.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	return clientFromConfig(cmd, eff)
+}
 
+func clientFromConfig(cmd *cobra.Command, eff *config.Effective) (*pve.Client, error) {
 	// A source that was configured and then failed is reported as such rather
 	// than folded into "secret absent". The two have opposite fixes — one means
 	// "tell me where the secret is", the other means "the place you named is

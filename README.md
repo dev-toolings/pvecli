@@ -319,6 +319,44 @@ gh attestation verify pvecli_v0.1.0_linux_amd64 --repo dev-toolings/pvecli
 
 ### First run
 
+On a Linux workstation with user-scoped `systemd-creds`, one command prepares a
+Proxmox host after installing Proxmox VE:
+
+```sh
+pvecli node setup --endpoint https://pve.example:8006 --no-subscription
+```
+
+Verify the displayed certificate fingerprint against the Proxmox console and
+provide the administrator password at the hidden prompt. Setup detects a
+standalone node, creates a dedicated API token with privilege separation and
+stores it encrypted for the local user. The token can manage APT on the
+selected node and read its storage inventory. Reboot permissions are granted
+only when requested. Setup configures the public repositories
+when requested, refreshes APT and reports storage and package status. Use
+`--context <name>` to add a host alongside existing contexts, or `--node <name>`
+to select a node in a cluster.
+
+`--dry-run` previews the setup without creating local configuration or remote
+credentials. For unattended setup, provide the verified SHA-256 fingerprint
+with `--fingerprint`, the password through `PVE_PASSWORD` and `--yes` for
+confirmation. Omit `--no-subscription` to keep the configured repositories.
+Add `--setup-ssh` in a terminal to create or reuse an Ed25519 key dedicated to
+this workstation and SSH destination. OpenSSH may ask for the host key to be
+confirmed and for an existing password or key to authorize the new public key.
+The private key stays on the workstation. Setup checks the remote node name
+before adding the key, then verifies authentication with that specific key
+before running APT. Subsequent SSH commands in pvecli reuse it for the same
+destination. A Proxmox cluster may share root's authorized keys across nodes.
+
+Add `--upgrade` to install available packages via SSH and set `--ssh-host` if
+SSH reaches the selected node at another address.
+Add `--reboot` to reboot when a newer kernel requires it and verify that the
+node returns. A completed setup is detected on the next run with the same
+options. An existing API token is reused and must already have the necessary
+privileges.
+
+#### Manual API setup
+
 You need an API token. `root@pam` works and is exactly what this tool is built
 to avoid — create a dedicated one instead. `pvecli login` does it for you: it
 trades a password for a ticket (`POST /access/ticket`, the same call the web UI

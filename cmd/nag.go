@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"os"
 
 	"github.com/dev-toolings/pvecli/internal/nag"
 	"github.com/dev-toolings/pvecli/internal/output"
@@ -227,5 +228,13 @@ func nagSSH(cmd *cobra.Command) (nag.SSH, error) {
 		}
 		host = u.Hostname()
 	}
-	return nag.SSH{Host: host, User: user}, nil
+	ssh := nag.SSH{Host: host, User: user}
+	if identity, err := setupSSHIdentity(ssh); err == nil {
+		if _, err := os.Stat(identity + ".ready"); err == nil {
+			if _, err := os.Stat(identity); err == nil {
+				ssh.Identity = identity
+			}
+		}
+	}
+	return ssh, nil
 }
