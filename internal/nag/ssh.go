@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -96,6 +97,22 @@ func (s SSH) VerifyIdentity(ctx context.Context, script, fingerprint string) err
 	return nil
 }
 
+// missingIdentity spots a key OpenSSH would drop anyway. Given through -i, it
+// warns about each one on every call, and a stock setup lacks most defaults.
+func missingIdentity(file string) bool {
+	if rest, ok := strings.CutPrefix(file, "~/"); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return false
+		}
+		file = filepath.Join(home, rest)
+	} else if strings.HasPrefix(file, "~") {
+		return false
+	}
+	_, err := os.Stat(file)
+	return errors.Is(err, os.ErrNotExist)
+}
+
 func (s SSH) run(ctx context.Context, script string, stdout, stderr io.Writer, options []string) error {
 	var errBuf bytes.Buffer
 	errOut := io.Writer(&errBuf)
@@ -124,7 +141,7 @@ func (s SSH) run(ctx context.Context, script string, stdout, stderr io.Writer, o
 				return fmt.Errorf("lecture des identités OpenSSH de %s : %w", s.Target(), err)
 			}
 			for line := range bytes.SplitSeq(config, []byte("\n")) {
-				if file, ok := bytes.CutPrefix(line, []byte("identityfile ")); ok && len(file) != 0 && string(file) != s.Identity {
+				if file, ok := bytes.CutPrefix(line, []byte("identityfile ")); ok && len(file) != 0 && string(file) != s.Identity && !missingIdentity(string(file)) {
 					args = append(args, "-i", string(file))
 				}
 			}
