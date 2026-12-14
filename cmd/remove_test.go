@@ -81,3 +81,58 @@ func TestContainerPasswordIsNotACommandLineArgument(t *testing.T) {
 		t.Errorf("erreur inattendue : %v", err)
 	}
 }
+
+// Une suppression simulée n'a rien supprimé : annoncer « détruit » sur stdout
+// est un mensonge que ni l'opérateur ni un script ne peuvent détecter. Le plan,
+// sur stderr, est la seule sortie honnête de ce mode.
+func TestDryRunNeverClaimsARemoval(t *testing.T) {
+	const stopped = `{"data":{"vmid":121,"status":"stopped","name":"web2"}}`
+	for _, tc := range []struct {
+		name string
+		args []string
+		plan string
+	}{
+		{"vm rm", []string{"vm", "rm", "121"}, "DELETE /nodes/pve/qemu/121"},
+		{"lxc rm", []string{"lxc", "rm", "121"}, "DELETE /nodes/pve/lxc/121"},
+		{"vm snapshot rm", []string{"vm", "snapshot", "rm", "121", "avant-maj"}, "DELETE /nodes/pve/qemu/121/snapshot/avant-maj"},
+		{"access token rm", []string{"access", "token", "rm", "automation@pve", "jetable"}, "DELETE /access/users/automation@pve/token/jetable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, calls := roleWriteServer(t, map[string]string{
+				"GET /api2/json/nodes/pve/qemu/121/status/current":         stopped,
+				"GET /api2/json/nodes/pve/lxc/121/status/current":          stopped,
+				"GET /api2/json/nodes/pve/qemu/121/snapshot":               `{"data":[{"name":"avant-maj"},{"name":"current"}]}`,
+				"GET /api2/json/access/users/automation@pve/token/jetable": `{"data":{"privsep":1}}`,
+			})
+			point(t, srv.URL)
+
+			stdout, stderr, err := run(t, append(tc.args, "--node", "pve", "--dry-run")...)
+			if err != nil {
+				t.Fatalf("%s --dry-run : %v", tc.name, err)
+			}
+			if !strings.Contains(stderr, tc.plan) {
+				t.Errorf("le plan doit nommer la requête %q :\n%s", tc.plan, stderr)
+			}
+			if stdout != "" {
+				t.Errorf("rien n'a été supprimé, stdout doit rester vide : %q", stdout)
+			}
+			noRoleWrite(t, calls)
+		})
+	}
+}
+
+// L'envers du test précédent : une vraie suppression, elle, s'annonce.
+func TestRealRemovalIsAnnounced(t *testing.T) {
+	srv, _ := roleWriteServer(t, map[string]string{
+		"GET /api2/json/access/users/automation@pve/token/jetable": `{"data":{"privsep":1}}`,
+	})
+	point(t, srv.URL)
+
+	stdout, _, err := run(t, "access", "token", "rm", "automation@pve", "jetable", "--yes")
+	if err != nil {
+		t.Fatalf("access token rm : %v", err)
+	}
+	if !strings.Contains(stdout, "« jetable » de automation@pve révoqué") {
+		t.Errorf("la suppression faite doit être annoncée : %q", stdout)
+	}
+}

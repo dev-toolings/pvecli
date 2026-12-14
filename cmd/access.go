@@ -1632,6 +1632,11 @@ Endpoint : DELETE /api2/json/access/users/{userid}/token/{tokenid}`,
 				return err
 			}
 
+			// Un --dry-run n'a pas de résultat : rien n'a disparu, et le plan est
+			// déjà sur stderr.
+			if dryRun, _ := cmd.Flags().GetBool("dry-run"); dryRun {
+				return nil
+			}
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "token « %s » de %s révoqué.\n", tokenID, userID)
 			return nil
 		},
