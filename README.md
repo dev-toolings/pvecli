@@ -816,6 +816,22 @@ because changing Ceph series is a major upgrade, not a repository change.
 Disabled stanzas stay in their files (`Enabled: false`). Privilege:
 `Sys.Modify` on `/nodes/{node}`; reading takes `Sys.Audit`.
 
+**Host firewall.** Lets one machine reach a port of the node itself, without adding it
+to the `management` IPSet, which also opens SSH:
+
+```sh
+pvecli node firewall ls                                           # in order of evaluation
+pvecli node firewall allow --dport 8006 --source 192.0.2.30 --comment "dashboard"
+pvecli node firewall rm 3 --dry-run                               # shows which rule 3 is
+pvecli node firewall rm 3
+```
+
+PVE puts a new rule first, which shifts every position after it. `rm` therefore prints
+the rule it targets, and PVE refuses the removal if the rules change in between. In a
+terminal, `allow` and `rm` ask for confirmation; without one they run without `--yes`,
+like `lxc firewall`. Rules only filter once the datacenter firewall is on. Privilege:
+`Sys.Modify` on `/nodes/{node}`.
+
 **Should I upgrade the node?**
 
 ```sh

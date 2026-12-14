@@ -66,6 +66,8 @@ de PVE **9.x** (le lab tourne en 9.2.2, pas en 8.x) ou via
 | `/nodes/{node}/lxc/{vmid}/firewall/options` | GET · PUT | `pvecli lxc firewall show\|enable\|disable` | PVX-075 | 2026-08-01 | `enable`, `policy_in`, `policy_out` ; `PVE::API2::Firewall::CT` |
 | `/nodes/{node}/lxc/{vmid}/firewall/rules` | GET · POST | `pvecli lxc firewall rules\|allow` | PVX-075 | 2026-08-01 | règle : `type=in action=ACCEPT proto dport source enable` |
 | `/nodes/{node}/lxc/{vmid}/firewall/rules/{pos}` | DELETE | `pvecli lxc firewall rm` | PVX-075 | 2026-08-01 | supprime la règle à la position `pos` |
+| `/nodes/{node}/firewall/rules` | GET · POST | `pvecli node firewall ls\|allow` | hors PRD | 2026-12-13 | règles de l'hôte ; écriture : `Sys.Modify` sur `/nodes/{node}`, pas sur `/` |
+| `/nodes/{node}/firewall/rules/{pos}` | DELETE | `pvecli node firewall rm` | hors PRD | 2026-12-13 | supprime la règle de l'hôte à la position `pos` |
 | `/cluster/firewall/ipset` | GET · POST | `pvecli fw ipset ls\|create` | PVX-075 | 2026-08-01 | set d'IP réutilisable au niveau datacenter |
 | `/cluster/firewall/ipset/{name}` | GET · POST | `pvecli fw ipset show\|add` | PVX-075 | 2026-08-01 | liste / ajoute une entrée `cidr` au set |
 | `/cluster/firewall/ipset/{name}/{cidr}` | DELETE | `pvecli fw ipset del` | PVX-075 | 2026-08-01 | retire une entrée du set |

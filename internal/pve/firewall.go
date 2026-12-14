@@ -27,6 +27,16 @@ type FwRule struct {
 	Source  string `json:"source"`
 	Dest    string `json:"dest"`
 	Comment string `json:"comment"`
+
+	// Ce qui restreint encore la règle. Les taire ferait passer « SSH depuis
+	// telle IP » pour « tout accepter depuis telle IP ».
+	Macro    string `json:"macro,omitempty"`
+	Iface    string `json:"iface,omitempty"`
+	Sport    string `json:"sport,omitempty"`
+	ICMPType string `json:"icmp-type,omitempty"`
+
+	// Digest est l'empreinte du fichier de règles entier, pas de la règle.
+	Digest string `json:"digest,omitempty"`
 }
 
 // IPSet est un ensemble d'IP réutilisable, déclaré au niveau datacenter.
@@ -86,6 +96,31 @@ func (c *Client) AddLXCFwRule(ctx context.Context, node string, vmid int, v url.
 // DeleteLXCFwRule retire la règle à la position pos.
 func (c *Client) DeleteLXCFwRule(ctx context.Context, node string, vmid, pos int) error {
 	return c.del(ctx, epLXCFwRuleDelete, []string{node, strconv.Itoa(vmid), strconv.Itoa(pos)}, nil, nil)
+}
+
+// NodeFwRules liste les règles du firewall de l'hôte, dans leur ordre d'application.
+func (c *Client) NodeFwRules(ctx context.Context, node string) ([]FwRule, error) {
+	var r []FwRule
+	if err := c.get(ctx, epNodeFwRules, []string{node}, nil, &r); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// AddNodeFwRule ajoute une règle au firewall de l'hôte (type, action, proto…).
+func (c *Client) AddNodeFwRule(ctx context.Context, node string, v url.Values) error {
+	return c.post(ctx, epNodeFwRuleCreate, []string{node}, v, nil)
+}
+
+// DeleteNodeFwRule retire la règle de l'hôte à la position pos. Une position
+// n'identifie rien : tout ajout décale les suivantes. Avec digest, PVE refuse si
+// les règles ont changé depuis leur lecture.
+func (c *Client) DeleteNodeFwRule(ctx context.Context, node string, pos int, digest string) error {
+	v := url.Values{}
+	if digest != "" {
+		v.Set("digest", digest)
+	}
+	return c.del(ctx, epNodeFwRuleDelete, []string{node, strconv.Itoa(pos)}, v, nil)
 }
 
 // SetLXCNICFirewall pose (ou retire) « firewall=1 » sur net0. Sans ce drapeau
