@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -207,7 +208,7 @@ Endpoints : PUT  /api2/json/nodes/{node}/apt/repositories  (handle=…)
 					return service.State{Exists: true, Status: "à basculer", Raw: plan}, nil
 				},
 				Write: func(ctx context.Context) (string, error) {
-					return "", applyNoSub(ctx, client, node, before.Digest, plan)
+					return "", applyNoSub(ctx, client, node, before, plan)
 				},
 				PostRead: func(ctx context.Context) (service.State, error) {
 					after, err := client.AptRepositories(ctx, node)
@@ -240,36 +241,45 @@ Endpoints : PUT  /api2/json/nodes/{node}/apt/repositories  (handle=…)
 // applyNoSub sends the writes, additions first. The pre-read digest guards
 // the first one; each later write re-reads to get the digest its predecessor
 // produced, rather than going without.
-func applyNoSub(ctx context.Context, client *pve.Client, node, digest string, plan aptcheck.NoSubPlan) error {
+func applyNoSub(ctx context.Context, client *pve.Client, node string, before *pve.AptRepositories, plan aptcheck.NoSubPlan) error {
 	first := true
-	nextDigest := func() (string, error) {
+	nextRepos := func() (*pve.AptRepositories, error) {
 		if first {
 			first = false
-			return digest, nil
+			return before, nil
 		}
-		r, err := client.AptRepositories(ctx, node)
-		if err != nil {
-			return "", err
-		}
-		return r.Digest, nil
+		return client.AptRepositories(ctx, node)
 	}
 
 	for _, handle := range plan.Add {
-		d, err := nextDigest()
+		current, err := nextRepos()
 		if err != nil {
 			return err
 		}
-		if err := client.AddStandardRepo(ctx, node, handle, d); err != nil {
+		if err := client.AddStandardRepo(ctx, node, handle, current.Digest); err != nil {
 			return fmt.Errorf("ajout du dépôt « %s » : %w", handle, err)
 		}
 	}
 	for _, ref := range plan.Disable {
-		d, err := nextDigest()
+		current, err := nextRepos()
 		if err != nil {
 			return err
 		}
-		if err := client.SetRepoEnabled(ctx, node, ref.Path, ref.Index, false, d); err != nil {
+		original, actual := aptRepoAt(before, ref), aptRepoAt(current, ref)
+		if original == nil || !reflect.DeepEqual(original, actual) {
+			return fmt.Errorf("le dépôt %s #%d a changé pendant la bascule. Relis la liste et relance la commande", ref.Path, ref.Index)
+		}
+		if err := client.SetRepoEnabled(ctx, node, ref.Path, ref.Index, false, current.Digest); err != nil {
 			return fmt.Errorf("désactivation de %s #%d : %w", ref.Path, ref.Index, err)
+		}
+	}
+	return nil
+}
+
+func aptRepoAt(repos *pve.AptRepositories, ref aptcheck.RepoRef) *pve.AptRepository {
+	for _, file := range repos.Files {
+		if file.Path == ref.Path && ref.Index < len(file.Repositories) {
+			return &file.Repositories[ref.Index]
 		}
 	}
 	return nil

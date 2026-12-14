@@ -161,11 +161,13 @@ func (c *Client) applyAuth(req *http.Request) {
 
 // Bootstrap is what `pvecli login` actually does once the ticket is in hand.
 type Bootstrap struct {
-	UserID  string // automation@pve
-	TokenID string // pvectl — the name, without the user part
-	Role    string // PVEAdmin, PVEAuditor…
-	Path    string // "/" — where the ACL is attached
-	Comment string
+	UserID     string // automation@pve
+	TokenID    string // pvectl — the name, without the user part
+	Role       string // Empty leaves ACL assignment to the caller.
+	Path       string // "/" — where the ACL is attached
+	Comment    string
+	Separated  bool
+	SaveSecret func(string) error
 }
 
 // BootstrapResult reports what was created and what already existed. Saying
@@ -212,20 +214,23 @@ func (c *Client) EnsureAutomationToken(ctx context.Context, b Bootstrap) (*Boots
 	}
 
 	if !found {
-		// Separated=false : le token porte les droits de son utilisateur. Avec
-		// privsep=1 les privilèges effectifs sont l'INTERSECTION de ceux du
-		// token et de ceux de l'utilisateur — et un token tout neuf n'a aucune
-		// ACL à lui, donc aucun droit. C'est la cause du 403 inexplicable que
-		// tout le monde rencontre une fois.
 		nt, err := c.CreateToken(ctx, b.UserID, b.TokenID, TokenOptions{
 			Comment:   b.Comment,
-			Separated: false,
+			Separated: b.Separated,
 		})
 		if err != nil {
 			return res, fmt.Errorf("création du token %s : %w", res.FullTokenID, err)
 		}
 		res.Secret = nt.Value
 		res.TokenCreated = true
+		if b.SaveSecret != nil {
+			if err := b.SaveSecret(nt.Value); err != nil {
+				return res, err
+			}
+		}
+	}
+	if b.Role == "" {
+		return res, nil
 	}
 
 	// L'ACL va sur l'UTILISATEUR, et c'est le point qui décide si tout ceci

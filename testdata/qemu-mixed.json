@@ -1,0 +1,7 @@
+{
+  "data": [
+    {"vmid": 211, "name": "avec-agent", "status": "running", "mem": 7000000000, "maxmem": 8589934592, "tags": "garde"},
+    {"vmid": 212, "name": "sans-agent", "status": "running", "mem": 1000000000, "maxmem": 2147483648},
+    {"vmid": 213, "name": "arretee", "status": "stopped", "mem": 0, "maxmem": 2147483648}
+  ]
+}

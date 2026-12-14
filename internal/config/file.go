@@ -90,6 +90,9 @@ func findKey(n *yaml.Node, name string) int {
 // when it creates the file, so an already-existing 0644 config would keep its
 // permissions forever.
 func Save(path string, f *File) error {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("création de %s : %w", filepath.Dir(path), err)
 	}
@@ -97,8 +100,17 @@ func Save(path string, f *File) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, out, 0o600); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".pvecli-config-*")
+	if err != nil {
+		return fmt.Errorf("préparation de %s : %w", path, err)
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	_, writeErr := tmp.Write(out)
+	if err := errors.Join(writeErr, tmp.Close()); err != nil {
 		return fmt.Errorf("écriture de %s : %w", path, err)
 	}
-	return os.Chmod(path, 0o600)
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("remplacement de %s : %w", path, err)
+	}
+	return nil
 }

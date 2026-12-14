@@ -55,7 +55,7 @@ func TestStoragesDecodeRealAnswer(t *testing.T) {
 func TestTasksDecodeRealAnswer(t *testing.T) {
 	c := replay(t, map[string]string{"GET /api2/json/nodes/pve/tasks": "tasks.json"})
 
-	tasks, err := c.Tasks(context.Background(), "pve", false, 0)
+	tasks, err := c.Tasks(context.Background(), "pve", TaskListOptions{})
 	if err != nil {
 		t.Fatalf("Tasks: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestQueryGoesToTheQueryString(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := c.Tasks(context.Background(), "pve", true, 5); err != nil {
+	if _, err := c.Tasks(context.Background(), "pve", TaskListOptions{Running: true, Limit: 5}); err != nil {
 		t.Fatalf("Tasks: %v", err)
 	}
 	// The route matched on the bare path, which only happens if the query was

@@ -2,6 +2,8 @@ package pve
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
@@ -48,20 +50,38 @@ func (t Task) Succeeded() bool {
 // HasWarnings reports whether the task succeeded with something to say.
 func (t Task) HasWarnings() bool { return strings.HasPrefix(t.ExitStatus, "WARNINGS:") }
 
+// TaskListOptions are the server-side filters for a node's task history.
+type TaskListOptions struct {
+	Running   bool
+	Errors    bool
+	Limit     int
+	VMID      int
+	SinceUnix int64
+}
+
 // Tasks lists recent tasks on a node.
 //
 // GET /nodes/{node}/tasks
-func (c *Client) Tasks(ctx context.Context, node string, onlyRunning bool, limit int) ([]Task, error) {
+func (c *Client) Tasks(ctx context.Context, node string, opts TaskListOptions) ([]Task, error) {
 	query := url.Values{}
-	if onlyRunning {
+	if opts.Running {
 		// `source=active`, not `running=1`. Verified with
 		// `pvesh usage /nodes/pve/tasks -v`: the endpoint lists *finished*
 		// tasks by default (source=archive), and there is no `running`
 		// parameter at all — inventing one earns a 400.
 		query.Set("source", "active")
 	}
-	if limit > 0 {
-		query.Set("limit", strconv.Itoa(limit))
+	if opts.Limit > 0 {
+		query.Set("limit", strconv.Itoa(opts.Limit))
+	}
+	if opts.VMID > 0 {
+		query.Set("vmid", strconv.Itoa(opts.VMID))
+	}
+	if opts.SinceUnix != 0 {
+		query.Set("since", strconv.FormatInt(opts.SinceUnix, 10))
+	}
+	if opts.Errors {
+		query.Set("statusfilter", "error")
 	}
 
 	var out []Task
@@ -88,28 +108,38 @@ type LogLine struct {
 	Text string `json:"t"`
 }
 
-// TaskLog reads a task's log. tail limits the output to the last N lines,
-// which is what matters when a mutation failed.
+// TaskLog reads the first page or, with tail > 0, the last N lines.
 //
 // GET /nodes/{node}/tasks/{upid}/log
 func (c *Client) TaskLog(ctx context.Context, node, upid string, tail int) ([]LogLine, error) {
-	query := url.Values{}
-	if tail > 0 {
-		query.Set("limit", strconv.Itoa(tail))
-		// Without this, `limit` counts from the start of the log, and the
-		// tail of a long log is exactly the part nobody gets to see.
-		query.Set("start", "0")
-		query.Set("download", "0")
+	if tail <= 0 {
+		lines, _, err := c.TaskLogPage(ctx, node, upid, 0, 50)
+		return lines, err
 	}
-
-	var out []LogLine
-	if err := c.get(ctx, epTaskLog, []string{node, upid}, query, &out); err != nil {
+	_, total, err := c.TaskLogPage(ctx, node, upid, 0, 1)
+	if err != nil {
 		return nil, err
 	}
-	if tail > 0 && len(out) > tail {
-		out = out[len(out)-tail:]
+	lines, _, err := c.TaskLogPage(ctx, node, upid, max(0, total-tail), tail)
+	return lines, err
+}
+
+// TaskLogPage reads lines after the zero-based offset and the total line count
+// from the same API response. Proxmox numbers the returned lines from one.
+func (c *Client) TaskLogPage(ctx context.Context, node, upid string, start, limit int) ([]LogLine, int, error) {
+	query := url.Values{"start": {strconv.Itoa(start)}, "limit": {strconv.Itoa(limit)}}
+	raw, err := c.getRaw(ctx, epTaskLog, []string{node, upid}, query)
+	if err != nil {
+		return nil, 0, err
 	}
-	return out, nil
+	var response struct {
+		Data  []LogLine `json:"data"`
+		Total flexInt   `json:"total"`
+	}
+	if err := json.Unmarshal(raw, &response); err != nil {
+		return nil, 0, fmt.Errorf("journal de la tâche %s : %w", upid, err)
+	}
+	return response.Data, int(response.Total), nil
 }
 
 // Resource is one entry of GET /cluster/resources: a single call that replaces

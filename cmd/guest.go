@@ -1,14 +1,25 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/dev-toolings/pvecli/internal/output"
 	"github.com/dev-toolings/pvecli/internal/pve"
 	"github.com/spf13/cobra"
 )
+
+// agentReadTimeout bounds one memory read: a hung agent must not hold a listing
+// for the whole HTTP budget.
+const agentReadTimeout = 5 * time.Second
+
+// agentReadSlots matches the three pvedaemon workers that serve these calls.
+// More requests would only queue on the node, and burn their timeout there.
+const agentReadSlots = 3
 
 func newVMCmd() *cobra.Command {
 	c := &cobra.Command{
@@ -75,7 +86,13 @@ func newGuestListCmd(kind pve.GuestType) *cobra.Command {
 
 Un template est une VM portant un drapeau, pas un objet d'un autre type : la
 colonne TEMPLATE existe pour qu'il ne soit jamais confondu avec une VM éteinte.
-C'est cette nature qui rend le clonage possible (PVX-024).`,
+C'est cette nature qui rend le clonage possible (PVX-024).
+
+La colonne RAM ne compte pas le cache disque. Pour une VM, le chiffre vient de
+/proc/meminfo lu par l'agent invité, car celui de PVE inclut le cache. Si
+l'agent ne répond pas, la cellule garde le chiffre de PVE et le signale par
+« cache inclus ». Un conteneur LXC n'a pas ce problème : PVE retire déjà le
+cache. En JSON, « mem » reste le chiffre de PVE et « memreal » porte la mesure.`,
 		Args: usage(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts, err := renderOptions(cmd)
@@ -97,33 +114,38 @@ C'est cette nature qui rend le clonage possible (PVX-024).`,
 			// no VMs. A nil slice encodes to null, and jq stops there.
 			guests := []pve.Guest{}
 			for _, node := range nodes {
+				var found []pve.Guest
 				if kind == pve.TypeQEMU || kind == "" {
 					vms, err := client.VMs(cmd.Context(), node)
 					if err != nil {
 						return err
 					}
-					guests = append(guests, vms...)
+					found = append(found, vms...)
 				}
 				if kind == pve.TypeLXC || kind == "" {
 					cts, err := client.Containers(cmd.Context(), node)
 					if err != nil {
 						return err
 					}
-					guests = append(guests, cts...)
+					found = append(found, cts...)
 				}
-			}
 
-			// Filtering client-side rather than through the API: /nodes/{n}/qemu
-			// takes no tag parameter, and this is the shape the `managed` guard
-			// of M6 will reuse.
-			if tag != "" {
-				kept := guests[:0]
-				for _, g := range guests {
-					if g.HasTag(tag) {
-						kept = append(kept, g)
+				// Filtering client-side rather than through the API:
+				// /nodes/{n}/qemu takes no tag parameter, and this is the shape
+				// the `managed` guard of M6 will reuse. It comes before the
+				// agent reads so a discarded VM costs no round trip.
+				if tag != "" {
+					kept := found[:0]
+					for _, g := range found {
+						if g.HasTag(tag) {
+							kept = append(kept, g)
+						}
 					}
+					found = kept
 				}
-				guests = kept
+
+				readGuestMemory(cmd.Context(), client, node, found)
+				guests = append(guests, found...)
 			}
 
 			return output.Render(cmd.OutOrStdout(), opts, guests, guestRows(guests, kind == ""))
@@ -170,7 +192,7 @@ func guestRows(guests []pve.Guest, withType bool) output.Rows {
 		}
 		cells = append(cells,
 			fmt.Sprintf("%s (%d)", output.Ratio(g.CPU), g.CPUs),
-			fmt.Sprintf("%s / %s", output.Bytes(g.Mem), output.Bytes(g.MaxMem)),
+			guestRAMCell(g),
 			output.Bytes(g.MaxDisk),
 			output.Uptime(g.Uptime),
 			yesNo(g.IsTemplate()),
@@ -179,6 +201,53 @@ func guestRows(guests []pve.Guest, withType bool) output.Rows {
 		rows.Cells = append(rows.Cells, cells)
 	}
 	return rows
+}
+
+// readGuestMemory fills MemReal on every running VM. The reads run in parallel
+// because each one is a round trip through the agent, and the index carries no
+// such figure: this is the N+1 that the listing accepts to stop showing the
+// page cache as used memory. A read takes its slot before its timer starts, so
+// its budget is not spent waiting behind the other reads of this command.
+func readGuestMemory(ctx context.Context, client *pve.Client, node string, guests []pve.Guest) {
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, agentReadSlots)
+	for i := range guests {
+		if guests[i].Type != pve.TypeQEMU || guests[i].Status != "running" {
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			guests[i].MemReal = guestMemUsed(ctx, client, node, guests[i].VMID)
+		})
+	}
+	wg.Wait()
+}
+
+// guestMemUsed answers 0 on any agent failure rather than an error: a VM with
+// no agent, or a token without VM.GuestAgent.FileRead, must not break a listing.
+// The caller then shows the PVE figure and says that it includes the cache.
+func guestMemUsed(ctx context.Context, client *pve.Client, node string, vmid int) int64 {
+	ctx, cancel := context.WithTimeout(ctx, agentReadTimeout)
+	defer cancel()
+	info, err := client.AgentMeminfo(ctx, node, vmid)
+	if err != nil {
+		return 0
+	}
+	return info.Used()
+}
+
+// guestRAMCell shows the memory without the page cache. An LXC figure already
+// excludes it, since PVE subtracts `file` from the cgroup usage.
+func guestRAMCell(g pve.Guest) string {
+	if g.MemReal > 0 {
+		return fmt.Sprintf("%s / %s", output.Bytes(g.MemReal), output.Bytes(g.MaxMem))
+	}
+	cell := fmt.Sprintf("%s / %s", output.Bytes(g.Mem), output.Bytes(g.MaxMem))
+	if g.Type == pve.TypeQEMU && g.Status == "running" {
+		return cell + " (cache inclus)"
+	}
+	return cell
 }
 
 func yesNo(b bool) string {
@@ -234,6 +303,9 @@ montrée.
 				return output.Render(cmd.OutOrStdout(), opts,
 					map[string]any{"config": cfg, "status": st}, output.Rows{})
 			}
+			if kind == pve.TypeQEMU && st.Status == "running" {
+				st.MemReal = guestMemUsed(cmd.Context(), client, node, vmid)
+			}
 			return output.Render(cmd.OutOrStdout(), opts,
 				map[string]any{"config": cfg, "status": st}, guestDetailRows(kind, cfg, st))
 		},
@@ -248,19 +320,26 @@ montrée.
 //
 // PVE derives `mem` from virtio-balloon as total_mem minus free_mem, so the
 // guest's page cache counts as used. A Docker host at rest therefore reads as
-// 6.0 / 6.0 GiB, which looks like an incident and is not one. The suffix adds
-// the three figures that settle the question: what the guest itself calls free,
+// 6.0 / 6.0 GiB, which looks like an incident and is not one. The cell leads
+// with what the agent says the guest really uses, keeps the PVE figure so the
+// line still reconciles with the console, and falls back on it when the agent
+// does not answer. The suffix adds what the guest itself calls free,
 // what the node really hands out (high for the same reason, since a touched
 // page is an allocated page), and the memory PSI, the only counter that says
 // whether the guest is actually starved.
 //
-// Every field comes from the status/current response the command already
-// fetches, so the line costs no extra call. LXC reports none of them, and each
-// one is therefore optional.
-func guestMemoryCell(st *pve.GuestStatus) string {
+// The suffix fields come from status/current. LXC reports none of them, and
+// each one is therefore optional.
+func guestMemoryCell(kind pve.GuestType, st *pve.GuestStatus) string {
 	cell := fmt.Sprintf("%s / %s", output.Bytes(st.Mem), output.Bytes(st.MaxMem))
 
 	var detail []string
+	if st.MemReal > 0 {
+		cell = fmt.Sprintf("%s / %s", output.Bytes(st.MemReal), output.Bytes(st.MaxMem))
+		detail = append(detail, "Proxmox "+output.Bytes(st.Mem))
+	} else if kind == pve.TypeQEMU && st.Status == "running" {
+		detail = append(detail, "cache inclus")
+	}
 	if st.FreeMem > 0 {
 		detail = append(detail, "libre invité "+output.Bytes(st.FreeMem))
 	}
@@ -320,7 +399,7 @@ func guestDetailRows(kind pve.GuestType, cfg pve.GuestConfig, st *pve.GuestStatu
 	add("verrou", st.Lock)
 	add("uptime", output.Uptime(st.Uptime))
 	add("cpu", fmt.Sprintf("%d vcpu", st.CPUs))
-	add("mémoire", guestMemoryCell(st))
+	add("mémoire", guestMemoryCell(kind, st))
 	add("tags", strings.ReplaceAll(firstNonEmpty(st.Tags, cfg.String("tags")), ";", ", "))
 	add("os", cfg.String("ostype"))
 
