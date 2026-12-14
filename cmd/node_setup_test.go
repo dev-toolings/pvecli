@@ -51,9 +51,9 @@ func TestNodeSetupAppliesRepositoriesBeforeRefreshingAPT(t *testing.T) {
 		defer mu.Unlock()
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api2/json/nodes/pve/status":
-			fmt.Fprint(w, `{"data":{"pveversion":"pve-manager/9.3.1"}}`)
+			_, _ = fmt.Fprint(w, `{"data":{"pveversion":"pve-manager/9.3.1"}}`)
 		case "GET /api2/json/nodes/pve/storage":
-			fmt.Fprint(w, `{"data":[]}`)
+			_, _ = fmt.Fprint(w, `{"data":[]}`)
 		case "GET /api2/json/nodes/pve/apt/repositories":
 			free, enterprise := 0, 0
 			if freeEnabled {
@@ -66,35 +66,35 @@ func TestNodeSetupAppliesRepositoriesBeforeRefreshingAPT(t *testing.T) {
 			if freeEnabled {
 				otherRepo = `{"Enabled":1,"URIs":["https://deb.debian.org/debian"]},`
 			}
-			fmt.Fprintf(w, `{"data":{"digest":"version-%d%d","standard-repos":[{"handle":"no-subscription","status":%d}],"files":[{"path":"/etc/apt/sources.list.d/pve-enterprise.sources","repositories":[%s{"Enabled":%d,"URIs":["https://enterprise.proxmox.com/debian/pve"]}]}]}}`, free, enterprise, free, otherRepo, enterprise)
+			_, _ = fmt.Fprintf(w, `{"data":{"digest":"version-%d%d","standard-repos":[{"handle":"no-subscription","status":%d}],"files":[{"path":"/etc/apt/sources.list.d/pve-enterprise.sources","repositories":[%s{"Enabled":%d,"URIs":["https://enterprise.proxmox.com/debian/pve"]}]}]}}`, free, enterprise, free, otherRepo, enterprise)
 		case "PUT /api2/json/nodes/pve/apt/repositories":
 			if r.FormValue("handle") != "no-subscription" || r.FormValue("digest") != "version-01" {
 				t.Error("ajout de dépôt incorrect")
 			}
 			freeEnabled = true
 			sequence = append(sequence, "add")
-			fmt.Fprint(w, `{"data":null}`)
+			_, _ = fmt.Fprint(w, `{"data":null}`)
 		case "POST /api2/json/nodes/pve/apt/repositories":
 			if !freeEnabled || r.FormValue("enabled") != "0" || r.FormValue("digest") != "version-11" || r.FormValue("index") != "1" {
 				t.Error("désactivation sans dépôt public ou avec une cible obsolète")
 			}
 			enterpriseEnabled = false
 			sequence = append(sequence, "disable")
-			fmt.Fprint(w, `{"data":null}`)
+			_, _ = fmt.Fprint(w, `{"data":null}`)
 		case "POST /api2/json/nodes/pve/apt/update":
 			if (freeEnabled && enterpriseEnabled) || r.FormValue("quiet") != "1" {
 				t.Error("rafraîchissement APT avant la bascule des dépôts")
 			}
 			sequence = append(sequence, "refresh")
-			fmt.Fprintf(w, `{"data":%q}`, upid)
+			_, _ = fmt.Fprintf(w, `{"data":%q}`, upid)
 		case "GET /api2/json/nodes/pve/tasks/" + upid + "/status":
 			sequence = append(sequence, "poll")
-			fmt.Fprint(w, `{"data":{"status":"stopped","exitstatus":"OK"}}`)
+			_, _ = fmt.Fprint(w, `{"data":{"status":"stopped","exitstatus":"OK"}}`)
 		case "GET /api2/json/nodes/pve/apt/versions":
-			fmt.Fprint(w, `{"data":[]}`)
+			_, _ = fmt.Fprint(w, `{"data":[]}`)
 		case "GET /api2/json/nodes/pve/apt/update":
 			sequence = append(sequence, "read")
-			fmt.Fprint(w, `{"data":[]}`)
+			_, _ = fmt.Fprint(w, `{"data":[]}`)
 		default:
 			http.NotFound(w, r)
 		}

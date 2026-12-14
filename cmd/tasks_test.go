@@ -23,7 +23,7 @@ func TestTaskListAcrossNodesWithFilters(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api2/json/nodes":
-			fmt.Fprint(w, `{"data":[{"node":"pve","status":"online"},{"node":"pve2","status":"online"}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"node":"pve","status":"online"},{"node":"pve2","status":"online"}]}`)
 		case "/api2/json/nodes/pve/tasks", "/api2/json/nodes/pve2/tasks":
 			q := r.URL.Query()
 			since, err := strconv.ParseInt(q.Get("since"), 10, 64)
@@ -36,7 +36,7 @@ func TestTaskListAcrossNodesWithFilters(t *testing.T) {
 			if strings.Contains(r.URL.Path, "/pve2/") {
 				upid, start = remoteTaskUPID, 200
 			}
-			fmt.Fprintf(w, `{"data":[{"upid":%q,"starttime":%d,"status":"backup failed"}]}`, upid, start)
+			_, _ = fmt.Fprintf(w, `{"data":[{"upid":%q,"starttime":%d,"status":"backup failed"}]}`, upid, start)
 		default:
 			http.NotFound(w, r)
 		}
@@ -60,9 +60,9 @@ func TestTaskLogFollowsRemoteTaskThroughFinalPage(t *testing.T) {
 		switch r.URL.Path {
 		case "/api2/json/nodes/pve2/tasks/" + remoteTaskUPID + "/status":
 			if statusReads.Add(1) == 1 {
-				fmt.Fprint(w, `{"data":{"status":"running"}}`)
+				_, _ = fmt.Fprint(w, `{"data":{"status":"running"}}`)
 			} else {
-				fmt.Fprint(w, `{"data":{"status":"stopped","exitstatus":"backup failed"}}`)
+				_, _ = fmt.Fprint(w, `{"data":{"status":"stopped","exitstatus":"backup failed"}}`)
 			}
 		case "/api2/json/nodes/pve2/tasks/" + remoteTaskUPID + "/log":
 			start, _ := strconv.Atoi(r.URL.Query().Get("start"))
@@ -112,9 +112,9 @@ func TestTaskLogTailUsesEndOfRemoteLog(t *testing.T) {
 		}
 		switch r.URL.RawQuery {
 		case "limit=1&start=0":
-			fmt.Fprint(w, `{"data":[{"n":1,"t":"début"}],"total":"100"}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"n":1,"t":"début"}],"total":"100"}`)
 		case "limit=2&start=98":
-			fmt.Fprint(w, `{"data":[{"n":99,"t":"avant-dernière"},{"n":100,"t":"dernière"}],"total":"100"}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"n":99,"t":"avant-dernière"},{"n":100,"t":"dernière"}],"total":"100"}`)
 		default:
 			t.Errorf("page inattendue : %s", r.URL.RawQuery)
 			w.WriteHeader(http.StatusBadRequest)

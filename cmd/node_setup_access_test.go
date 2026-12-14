@@ -50,7 +50,7 @@ func TestNodeSetupBootstrapsAndReusesVerifiedAccess(t *testing.T) {
 			if r.FormValue("password") != password {
 				t.Error("mot de passe absent du seul échange du ticket")
 			}
-			fmt.Fprint(w, `{"data":{"username":"root@pam","ticket":"test-ticket","CSRFPreventionToken":"test-csrf"}}`)
+			_, _ = fmt.Fprint(w, `{"data":{"username":"root@pam","ticket":"test-ticket","CSRFPreventionToken":"test-csrf"}}`)
 			return
 		}
 		_, ticketErr := r.Cookie("PVEAuthCookie")
@@ -64,35 +64,35 @@ func TestNodeSetupBootstrapsAndReusesVerifiedAccess(t *testing.T) {
 		}
 		switch r.Method + " " + path {
 		case "GET /nodes":
-			fmt.Fprint(w, `{"data":[{"node":"pve"}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"node":"pve"}]}`)
 		case "GET /nodes/pve/status":
-			fmt.Fprint(w, `{"data":{"pveversion":"pve-manager/9.3.1"}}`)
+			_, _ = fmt.Fprint(w, `{"data":{"pveversion":"pve-manager/9.3.1"}}`)
 		case "GET /access/roles":
 			if roleExists {
-				fmt.Fprint(w, `{"data":[{"roleid":"NodeSetupAPT","privs":"Sys.Audit,Sys.Modify"}]}`)
+				_, _ = fmt.Fprint(w, `{"data":[{"roleid":"NodeSetupAPT","privs":"Sys.Audit,Sys.Modify"}]}`)
 			} else {
-				fmt.Fprint(w, `{"data":[]}`)
+				_, _ = fmt.Fprint(w, `{"data":[]}`)
 			}
 		case "POST /access/roles":
 			if r.FormValue("privs") != "Sys.Audit,Sys.Modify" {
 				t.Error("le rôle dépasse les privilèges APT")
 			}
 			roleExists = true
-			fmt.Fprint(w, `{"data":null}`)
+			_, _ = fmt.Fprint(w, `{"data":null}`)
 		case "GET /access/users/" + setupUser:
 			if !userExists {
 				w.WriteHeader(http.StatusNotFound)
 				return
 			}
-			fmt.Fprint(w, `{"data":{}}`)
+			_, _ = fmt.Fprint(w, `{"data":{}}`)
 		case "POST /access/users":
 			userExists = true
-			fmt.Fprint(w, `{"data":null}`)
+			_, _ = fmt.Fprint(w, `{"data":null}`)
 		case "GET /access/users/" + setupUser + "/token":
 			if tokenName != "" {
-				fmt.Fprintf(w, `{"data":[{"tokenid":%q,"privsep":1}]}`, tokenName)
+				_, _ = fmt.Fprintf(w, `{"data":[{"tokenid":%q,"privsep":1}]}`, tokenName)
 			} else {
-				fmt.Fprint(w, `{"data":[]}`)
+				_, _ = fmt.Fprint(w, `{"data":[]}`)
 			}
 		case "PUT /access/acl":
 			if r.FormValue("path") == "/" {
@@ -106,25 +106,25 @@ func TestNodeSetupBootstrapsAndReusesVerifiedAccess(t *testing.T) {
 				}
 				aclGranted = true
 			}
-			fmt.Fprint(w, `{"data":null}`)
+			_, _ = fmt.Fprint(w, `{"data":null}`)
 		case "GET /access/permissions":
 			if aclGranted {
-				fmt.Fprint(w, `{"data":{"/nodes/pve":{"Sys.Modify":0}}}`)
+				_, _ = fmt.Fprint(w, `{"data":{"/nodes/pve":{"Sys.Modify":0}}}`)
 			} else {
-				fmt.Fprint(w, `{"data":{}}`)
+				_, _ = fmt.Fprint(w, `{"data":{}}`)
 			}
 		case "GET /nodes/pve/apt/repositories":
-			fmt.Fprint(w, `{"data":{"digest":"config"}}`)
+			_, _ = fmt.Fprint(w, `{"data":{"digest":"config"}}`)
 		case "GET /nodes/pve/storage", "GET /nodes/pve/apt/versions", "GET /nodes/pve/apt/update":
-			fmt.Fprint(w, `{"data":[]}`)
+			_, _ = fmt.Fprint(w, `{"data":[]}`)
 		case "POST /nodes/pve/apt/update":
 			if !tokenAuth || !aclGranted {
 				t.Error("APT exécuté sans le jeton et son ACL")
 			}
 			refreshed++
-			fmt.Fprintf(w, `{"data":%q}`, upid)
+			_, _ = fmt.Fprintf(w, `{"data":%q}`, upid)
 		case "GET /nodes/pve/tasks/" + upid + "/status":
-			fmt.Fprint(w, `{"data":{"status":"stopped","exitstatus":"OK"}}`)
+			_, _ = fmt.Fprint(w, `{"data":{"status":"stopped","exitstatus":"OK"}}`)
 		default:
 			const tokens = "/access/users/" + setupUser + "/token/"
 			if r.Method != "POST" || !strings.HasPrefix(path, tokens) {
@@ -136,7 +136,7 @@ func TestNodeSetupBootstrapsAndReusesVerifiedAccess(t *testing.T) {
 			if r.FormValue("privsep") != "1" {
 				t.Error("jeton créé sans séparation des privilèges")
 			}
-			fmt.Fprintf(w, `{"data":{"full-tokenid":%q,"value":%q}}`, setupUser+"!"+tokenName, tokenValue)
+			_, _ = fmt.Fprintf(w, `{"data":{"full-tokenid":%q,"value":%q}}`, setupUser+"!"+tokenName, tokenValue)
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -228,33 +228,33 @@ esac
 		}
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api2/json/nodes/pve/status":
-			fmt.Fprintf(w, `{"data":{"uptime":%d,"pveversion":"pve-manager/9.3.1"}}`, uptime)
+			_, _ = fmt.Fprintf(w, `{"data":{"uptime":%d,"pveversion":"pve-manager/9.3.1"}}`, uptime)
 		case "POST /api2/json/nodes/pve/status":
 			if !upgraded || r.FormValue("command") != "reboot" {
 				t.Error("redémarrage avant l'installation des paquets")
 			}
 			reboots++
-			fmt.Fprint(w, `{"data":null}`)
+			_, _ = fmt.Fprint(w, `{"data":null}`)
 		case "GET /api2/json/nodes/pve/apt/repositories":
-			fmt.Fprint(w, `{"data":{"digest":"config"}}`)
+			_, _ = fmt.Fprint(w, `{"data":{"digest":"config"}}`)
 		case "GET /api2/json/nodes/pve/storage", "GET /api2/json/nodes/pve/qemu", "GET /api2/json/nodes/pve/lxc":
-			fmt.Fprint(w, `{"data":[]}`)
+			_, _ = fmt.Fprint(w, `{"data":[]}`)
 		case "POST /api2/json/nodes/pve/apt/update":
 			refresh++
-			fmt.Fprintf(w, `{"data":%q}`, upid)
+			_, _ = fmt.Fprintf(w, `{"data":%q}`, upid)
 		case "GET /api2/json/nodes/pve/tasks/" + upid + "/status":
-			fmt.Fprint(w, `{"data":{"status":"stopped","exitstatus":"OK"}}`)
+			_, _ = fmt.Fprint(w, `{"data":{"status":"stopped","exitstatus":"OK"}}`)
 		case "GET /api2/json/nodes/pve/apt/versions":
 			installed := kernel
 			if upgraded {
 				installed = "7.0.14-31-pve"
 			}
-			fmt.Fprintf(w, `{"data":[{"Package":"proxmox-ve","RunningKernel":%q},{"Package":"proxmox-kernel-%s","CurrentState":"Installed"}]}`, kernel, installed)
+			_, _ = fmt.Fprintf(w, `{"data":[{"Package":"proxmox-ve","RunningKernel":%q},{"Package":"proxmox-kernel-%s","CurrentState":"Installed"}]}`, kernel, installed)
 		case "GET /api2/json/nodes/pve/apt/update":
 			if upgraded {
-				fmt.Fprint(w, `{"data":[]}`)
+				_, _ = fmt.Fprint(w, `{"data":[]}`)
 			} else {
-				fmt.Fprint(w, `{"data":[{"Package":"pve-manager","OldVersion":"9.2.1","Version":"9.3.1"}]}`)
+				_, _ = fmt.Fprint(w, `{"data":[{"Package":"pve-manager","OldVersion":"9.2.1","Version":"9.3.1"}]}`)
 			}
 		default:
 			http.NotFound(w, r)
