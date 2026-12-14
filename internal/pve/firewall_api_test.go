@@ -140,6 +140,56 @@ func TestLXCFwRulesKeepsOrder(t *testing.T) {
 	}
 }
 
+func TestNodeFwRulesPathsAndOrder(t *testing.T) {
+	// Le firewall de l'HÔTE vit sous /nodes/{node}/firewall, sans vmid : une
+	// règle posée sur le mauvais chemin protégerait un invité, pas le nœud.
+	c, calls := fwServer(t, func(r *http.Request) string {
+		if r.Method == http.MethodGet {
+			return `{"data":[
+				{"pos":0,"type":"in","action":"ACCEPT","proto":"tcp","dport":"8006","source":"192.0.2.30"},
+				{"pos":1,"type":"in","action":"DROP","proto":"tcp","dport":"22"}
+			]}`
+		}
+		return `{"data":null}`
+	})
+	ctx := context.Background()
+
+	rules, err := c.NodeFwRules(ctx, "pve")
+	if err != nil {
+		t.Fatalf("NodeFwRules: %v", err)
+	}
+	if call := lastCall(t, calls); call.method != http.MethodGet || call.path != "/api2/json/nodes/pve/firewall/rules" {
+		t.Fatalf("%s %s", call.method, call.path)
+	}
+	if len(rules) != 2 || rules[0].Source != "192.0.2.30" || rules[1].Action != "DROP" {
+		t.Fatalf("règles = %+v", rules)
+	}
+
+	v := url.Values{}
+	v.Set("type", "in")
+	v.Set("action", "ACCEPT")
+	v.Set("dport", "8006")
+	v.Set("source", "192.0.2.30")
+	if err := c.AddNodeFwRule(ctx, "pve", v); err != nil {
+		t.Fatalf("AddNodeFwRule: %v", err)
+	}
+	call := lastCall(t, calls)
+	if call.method != http.MethodPost || call.path != "/api2/json/nodes/pve/firewall/rules" {
+		t.Fatalf("%s %s", call.method, call.path)
+	}
+	if call.form.Get("source") != "192.0.2.30" || call.form.Get("dport") != "8006" {
+		t.Fatalf("corps = %v", call.form)
+	}
+
+	if err := c.DeleteNodeFwRule(ctx, "pve", 4, ""); err != nil {
+		t.Fatalf("DeleteNodeFwRule: %v", err)
+	}
+	call = lastCall(t, calls)
+	if call.method != http.MethodDelete || call.path != "/api2/json/nodes/pve/firewall/rules/4" {
+		t.Fatalf("%s %s", call.method, call.path)
+	}
+}
+
 func TestAddAndDeleteLXCFwRule(t *testing.T) {
 	c, calls := fwServer(t, func(*http.Request) string { return `{"data":null}` })
 
@@ -334,6 +384,9 @@ func TestFirewallCallsPropagateAPIErrors(t *testing.T) {
 		"SetLXCFwOptions":        func() error { return c.SetLXCFwOptions(ctx, "pve", 221, url.Values{}) },
 		"AddLXCFwRule":           func() error { return c.AddLXCFwRule(ctx, "pve", 221, url.Values{}) },
 		"DeleteLXCFwRule":        func() error { return c.DeleteLXCFwRule(ctx, "pve", 221, 0) },
+		"NodeFwRules":            func() error { _, e := c.NodeFwRules(ctx, "pve"); return e },
+		"AddNodeFwRule":          func() error { return c.AddNodeFwRule(ctx, "pve", url.Values{}) },
+		"DeleteNodeFwRule":       func() error { return c.DeleteNodeFwRule(ctx, "pve", 0, "abc") },
 		"SetLXCNICFirewall":      func() error { _, e := c.SetLXCNICFirewall(ctx, "pve", 221, true); return e },
 		"IPSets":                 func() error { _, e := c.IPSets(ctx); return e },
 		"IPSetEntries":           func() error { _, e := c.IPSetEntries(ctx, "x"); return e },

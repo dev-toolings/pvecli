@@ -121,6 +121,11 @@ var (
 	epLXCFwRules       = endpoint{"GET", "/nodes/{node}/lxc/{vmid}/firewall/rules"}
 	epLXCFwRuleCreate  = endpoint{"POST", "/nodes/{node}/lxc/{vmid}/firewall/rules"}
 	epLXCFwRuleDelete  = endpoint{"DELETE", "/nodes/{node}/lxc/{vmid}/firewall/rules/{pos}"}
+	// Firewall de l'hôte lui-même : demande Sys.Modify sur /nodes/{node}, là où
+	// les règles datacenter exigent Sys.Modify sur « / ».
+	epNodeFwRules      = endpoint{"GET", "/nodes/{node}/firewall/rules"}
+	epNodeFwRuleCreate = endpoint{"POST", "/nodes/{node}/firewall/rules"}
+	epNodeFwRuleDelete = endpoint{"DELETE", "/nodes/{node}/firewall/rules/{pos}"}
 	epClusterIPSets    = endpoint{"GET", "/cluster/firewall/ipset"}
 	epClusterIPSetNew  = endpoint{"POST", "/cluster/firewall/ipset"}
 	epClusterIPSet     = endpoint{"GET", "/cluster/firewall/ipset/{name}"}
@@ -283,6 +288,9 @@ var AllEndpoints = []endpoint{
 	epLXCFwRules,
 	epLXCFwRuleCreate,
 	epLXCFwRuleDelete,
+	epNodeFwRules,
+	epNodeFwRuleCreate,
+	epNodeFwRuleDelete,
 	epClusterIPSets,
 	epClusterIPSetNew,
 	epClusterIPSet,
