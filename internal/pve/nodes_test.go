@@ -96,3 +96,38 @@ func TestNodeStatusDecodesRealAnswer(t *testing.T) {
 		t.Errorf("mémoire = %+v, rootfs = %+v", st.Memory, st.RootFS)
 	}
 }
+
+func TestShutdownNodePostsShutdown(t *testing.T) {
+	var method, path, command string
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		method = r.Method
+		path = r.URL.Path
+		if err := r.ParseForm(); err != nil {
+			t.Errorf("form: %v", err)
+		}
+		command = r.Form.Get("command")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":null}`))
+	})
+	if err := c.ShutdownNode(context.Background(), "pve"); err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPost || path != "/api2/json/nodes/pve/status" || command != "shutdown" {
+		t.Fatalf("POST shutdown = %s %s command=%q", method, path, command)
+	}
+}
+
+func TestRebootNodeStillPostsReboot(t *testing.T) {
+	var command string
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		command = r.Form.Get("command")
+		_, _ = w.Write([]byte(`{"data":null}`))
+	})
+	if err := c.RebootNode(context.Background(), "pve"); err != nil {
+		t.Fatal(err)
+	}
+	if command != "reboot" {
+		t.Fatalf("command = %q, want reboot", command)
+	}
+}

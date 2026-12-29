@@ -10,7 +10,7 @@ de PVE **9.x** (le lab tourne en 9.2.2, pas en 8.x) ou via
 | `/version` | GET | `pvecli version` | PVX-005 | 2026-07-31 | `pvesh get /version` sur le nœud (PVE 9.2.2) |
 | `/nodes` | GET | `pvecli node ls` | PVX-006 | 2026-07-31 | `pvesh get /nodes` sur le nœud |
 | `/nodes/{node}/status` | GET | `pvecli node show` | PVX-006 | 2026-07-31 | `pvesh get /nodes/pve/status` sur le nœud |
-| `/nodes/{node}/status` | POST | `pvecli node reboot` | PVX-084 | 2026-08-03 | schéma de l'API : `command` ∈ {reboot, shutdown}, privilège `Sys.PowerMgmt` sur `/nodes/{node}` |
+| `/nodes/{node}/status` | POST | `pvecli node reboot`, `pvecli node shutdown` | PVX-084 | 2026-08-03 | schéma de l'API : `command` ∈ {reboot, shutdown}, privilège `Sys.PowerMgmt` sur `/nodes/{node}` |
 | `/cluster/status` | GET | `pvecli doctor` | PVX-008 | 2026-07-31 | `pvesh get /cluster/status` sur le nœud |
 | `/cluster/nextid` | GET | `pvecli vm declare --suggest-id`, `pvecli lxc declare --suggest-id` | — | 2026-08-03 | forme du corps confirmée en direct sur le nœud du lab le 03-08-2026 (`pve-api-daemon/3.0`) : `{"data":"<vmid libre>"}`, une CHAÎNE. `scripts/capture.sh` exige `PVE_API_URL` **exporté**, ce que la CLI ne fait pas (elle lit l'endpoint dans `config.yaml`) — le nœud n'est pas injoignable, c'est ce script-là qui a une prémisse différente ; fixture `testdata/cluster-nextid.json` écrite à la main plutôt que rejouée avec `make capture` |
 | `/access/permissions` | GET | `pvecli doctor` | PVX-008 | 2026-07-31 | appel réel avec le token `automation@pve!pvectl` |

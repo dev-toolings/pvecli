@@ -93,8 +93,24 @@ func (c *Client) NodeStatus(ctx context.Context, node string) (*NodeStatus, erro
 // therefore an acceptance and nothing more — the proof has to be gathered
 // afterwards, from the outside.
 func (c *Client) RebootNode(ctx context.Context, node string) error {
+	return c.nodePower(ctx, node, "reboot")
+}
+
+// ShutdownNode asks the node to power itself off and stay off.
+//
+// POST /nodes/{node}/status  command=shutdown
+//
+// Same privilege and same acceptance-only answer as RebootNode. The node does
+// not come back: the power button does. Proof is gathered from the outside,
+// and it is the opposite of a reboot: the node must stop answering, and an
+// uptime that falls means it rebooted instead.
+func (c *Client) ShutdownNode(ctx context.Context, node string) error {
+	return c.nodePower(ctx, node, "shutdown")
+}
+
+func (c *Client) nodePower(ctx context.Context, node, command string) error {
 	body := url.Values{}
-	body.Set("command", "reboot")
+	body.Set("command", command)
 	return c.post(ctx, epNodePower, []string{node}, body, nil)
 }
 
