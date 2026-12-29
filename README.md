@@ -751,6 +751,18 @@ pvecli node reboot pve --wait 15m # how long the node gets to return (default 10
 pvecli node reboot pve --no-wait  # returns immediately, and proves nothing
 ```
 
+Powering the node **off** (it stays off until the power button; same privilege,
+same confirmation, guests stopped by `pve-guests`):
+
+```sh
+pvecli node shutdown pve            # stays off; onboot=1 guests start on the next power-on
+pvecli node shutdown pve --wait 15m # how long the node gets to go silent (default 10m)
+pvecli node shutdown pve --no-wait  # returns immediately, and proves nothing
+```
+
+The proof is the opposite of a reboot: the node must stop answering, several
+times in a row. An uptime that falls means it rebooted, and the command says so.
+
 This is not `vm reboot`. The API returns **no UPID** here — a node cannot report
 on a task whose whole point is that it stops answering — so the HTTP 200 is an
 acceptance, not a success. The proof is taken from outside, and "the node

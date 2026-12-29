@@ -26,7 +26,7 @@ du nœud n'est pas un détail d'affichage, c'est une donnée structurante que
 toutes les autres commandes exigeront.`,
 		Args: usage(cobra.NoArgs),
 	}
-	c.AddCommand(newNodeListCmd(), newNodeShowCmd(), newNodeMemCmd(), newNodeRebootCmd(), newNodeNagCmd(),
+	c.AddCommand(newNodeListCmd(), newNodeShowCmd(), newNodeMemCmd(), newNodeRebootCmd(), newNodeShutdownCmd(), newNodeNagCmd(),
 		newNodeRepoCmd(), newNodeUpdatesCmd(), newNodeUpgradeCmd(), newNodeSetupCmd(), newNodeFirewallCmd())
 	return c
 }
@@ -208,6 +208,186 @@ Endpoint : POST /api2/json/nodes/{node}/status  (command=reboot)`,
 
 	c.Flags().DurationVar(&wait, "wait", 10*time.Minute, "délai accordé au nœud pour revenir")
 	c.Flags().BoolVar(&skipWait, "no-wait", false, "rend la main sans attendre le retour — ne prouve alors rien")
+	addWriteFlags(c)
+	addRenderFlags(c)
+	return c
+}
+
+// nodeDownProbe waits until a node has stopped answering and stayed down.
+//
+// A shutdown that comes back with a lower uptime is a reboot. That is the
+// failure this probe exists to name, because the two API commands share one
+// endpoint and differ by a single form field.
+type nodeDownProbe struct {
+	status   func(context.Context) (*pve.NodeStatus, error)
+	interval time.Duration
+	timeout  time.Duration
+	confirms int
+	progress io.Writer
+}
+
+func (p nodeDownProbe) wait(ctx context.Context, node string, before int64) error {
+	need := p.confirms
+	if need < 1 {
+		need = 3
+	}
+	deadline := time.Now().Add(p.timeout)
+	down := 0
+	for {
+		st, err := p.status(ctx)
+		if err == nil && st.Uptime < before {
+			return fmt.Errorf(
+				"le nœud « %s » est revenu avec un uptime plus bas (%s).\n"+
+					"il a redémarré au lieu de rester éteint",
+				node, output.Uptime(st.Uptime))
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			down++
+			if down >= need {
+				return nil
+			}
+		} else {
+			down = 0
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf(
+				"le nœud « %s » répond encore au bout de %s.\n"+
+					"la demande d'arrêt a bien été acceptée. Ce délai ne dit pas qu'elle a échoué,\n"+
+					"il dit que je ne peux pas prouver l'extinction d'ici. Regarde le voyant du mini PC",
+				node, p.timeout)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(p.interval):
+		}
+		if p.progress != nil {
+			_, _ = fmt.Fprint(p.progress, ".")
+		}
+	}
+}
+
+func newNodeShutdownCmd() *cobra.Command {
+	var (
+		wait     time.Duration
+		skipWait bool
+	)
+
+	c := &cobra.Command{
+		Use:   "shutdown [node]",
+		Short: "Éteint le nœud (POST /nodes/{node}/status)",
+		Long: `Éteint le nœud entier. Il reste éteint jusqu'au bouton d'alimentation.
+Tous ses invités sont arrêtés.
+
+« pvecli vm shutdown » éteint une machine virtuelle. « pvecli node shutdown »
+éteint l'hyperviseur qui les porte toutes. « pvecli node reboot » rallume le
+nœud. shutdown le laisse éteint.
+
+Les invités sont arrêtés par « pve-guests ». Au prochain allumage, seuls ceux
+qui portent « onboot=1 » repartiront. Vérifie-le AVANT :
+
+  pvecli vm show <vmid>    et    pvecli lxc show <vmid>
+
+PRIVILÈGE : « Sys.PowerMgmt » sur /nodes/{node}. Ce n'est pas « Sys.Modify ».
+Aucun rôle intégré ne le porte hors « Administrator ».
+
+CE QUE LA COMMANDE PROUVE. L'API ne rend aucun UPID. Le HTTP 200 est une
+acceptation, pas une extinction. La preuve est prise de l'extérieur : le nœud
+doit cesser de répondre, plusieurs fois de suite. S'il revient avec un uptime
+plus bas, il a redémarré : la commande le dit, au lieu d'annoncer un arrêt.
+
+Endpoint : POST /api2/json/nodes/{node}/status  (command=shutdown)`,
+		Args: usage(cobra.MaximumNArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			opts, err := renderOptions(cmd)
+			if err != nil {
+				return err
+			}
+			client, err := newClient(cmd)
+			if err != nil {
+				return err
+			}
+			node, err := targetNode(cmd, args)
+			if err != nil {
+				return err
+			}
+
+			var uptimeBefore int64
+			payload := url.Values{}
+			payload.Set("command", "shutdown")
+
+			result, err := newRunner(cmd, client).Run(cmd.Context(), service.Mutation{
+				Target:      node,
+				Destructive: true,
+				Plan: service.Plan{
+					Node:     node,
+					Method:   "POST",
+					Path:     "/nodes/" + node + "/status",
+					Payload:  payload,
+					Effect:   "le nœud " + node + " s'éteint et reste éteint. TOUS ses invités sont arrêtés",
+					Rollback: "aucun : un arrêt ne se défait pas. Le bouton d'alimentation rallume le nœud. Seuls les invités en onboot=1 repartiront",
+					Verify:   "attente que le nœud cesse de répondre et reste éteint",
+				},
+				PreRead: func(ctx context.Context) (service.State, error) {
+					st, err := client.NodeStatus(ctx, node)
+					if err != nil {
+						return service.State{}, err
+					}
+					uptimeBefore = st.Uptime
+					return service.State{
+						Exists:  true,
+						Status:  "online",
+						Summary: "uptime " + output.Uptime(st.Uptime),
+						Raw:     st,
+					}, nil
+				},
+				Write: func(ctx context.Context) (string, error) {
+					return "", client.ShutdownNode(ctx, node)
+				},
+				PostRead: func(ctx context.Context) (service.State, error) {
+					if skipWait {
+						return service.State{
+							Exists: true, Status: "arrêt demandé",
+							Summary: "--no-wait : extinction non vérifiée",
+						}, nil
+					}
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
+						"le nœud s'éteint. Attente qu'il cesse de répondre, %s au plus", wait)
+					probe := nodeDownProbe{
+						status:   func(ctx context.Context) (*pve.NodeStatus, error) { return client.NodeStatus(ctx, node) },
+						interval: 5 * time.Second,
+						timeout:  wait,
+						confirms: 3,
+						progress: cmd.ErrOrStderr(),
+					}
+					if err := probe.wait(ctx, node, uptimeBefore); err != nil {
+						_, _ = fmt.Fprintln(cmd.ErrOrStderr())
+						return service.State{}, err
+					}
+					_, _ = fmt.Fprintln(cmd.ErrOrStderr())
+					return service.State{
+						Exists:  true,
+						Status:  "éteint",
+						Summary: "ne répond plus, et n'est pas revenu",
+					}, nil
+				},
+			})
+			if err != nil {
+				return err
+			}
+
+			rows := output.Rows{Headers: []string{"CHAMP", "VALEUR"}, Cells: [][]string{
+				{"nœud", node}, {"statut", result.Status}, {"détail", result.Summary},
+			}}
+			return output.Render(cmd.OutOrStdout(), opts, result.Raw, rows)
+		},
+	}
+
+	c.Flags().DurationVar(&wait, "wait", 10*time.Minute, "délai accordé au nœud pour cesser de répondre")
+	c.Flags().BoolVar(&skipWait, "no-wait", false, "rend la main sans prouver l'extinction")
 	addWriteFlags(c)
 	addRenderFlags(c)
 	return c

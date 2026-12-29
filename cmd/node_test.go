@@ -118,3 +118,107 @@ func TestNodeReturnProbeAcceptsALowerUptimeAfterAnOutage(t *testing.T) {
 		t.Errorf("uptime = %d, want 42", st.Uptime)
 	}
 }
+
+func TestNodeShutdownPlanSaysItStaysOff(t *testing.T) {
+	srv := testutil.New(t, "../testdata", map[string]string{
+		"GET /api2/json/nodes/pve/status": "node-status.json",
+	})
+	point(t, srv.URL)
+
+	_, stderr, err := run(t, "node", "shutdown", "pve", "--dry-run")
+	if err != nil {
+		t.Fatalf("--dry-run ne doit rien écrire ni échouer : %v", err)
+	}
+	for _, want := range []string{
+		"POST", "/nodes/pve/status",
+		"command", "shutdown",
+		"reste éteint",
+		"TOUS ses invités",
+		"onboot=1",
+		"aucun",
+	} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("le plan ne contient pas %q :\n%s", want, stderr)
+		}
+	}
+	if strings.Contains(stderr, "command\treboot") || strings.Contains(stderr, "command=reboot") {
+		t.Errorf("le plan d'arrêt envoie un redémarrage :\n%s", stderr)
+	}
+}
+
+func TestNodeDownProbeRejectsANodeThatStaysUp(t *testing.T) {
+	calls := 0
+	p := nodeDownProbe{
+		interval: time.Millisecond,
+		timeout:  40 * time.Millisecond,
+		confirms: 3,
+		status: func(context.Context) (*pve.NodeStatus, error) {
+			calls++
+			return &pve.NodeStatus{Uptime: 240_000 + int64(calls)}, nil
+		},
+	}
+	err := p.wait(context.Background(), "pve", 240_000)
+	if err == nil {
+		t.Fatal("un nœud qui répond encore doit finir en délai dépassé")
+	}
+	if calls < 2 {
+		t.Errorf("la sonde n'a interrogé le nœud que %d fois", calls)
+	}
+}
+
+func TestNodeDownProbeAcceptsSustainedSilence(t *testing.T) {
+	p := nodeDownProbe{
+		interval: time.Millisecond,
+		timeout:  2 * time.Second,
+		confirms: 3,
+		status: func(context.Context) (*pve.NodeStatus, error) {
+			return nil, errors.New("connection refused")
+		},
+	}
+	if err := p.wait(context.Background(), "pve", 240_000); err != nil {
+		t.Fatalf("trois silences de suite doivent prouver l'arrêt : %v", err)
+	}
+}
+
+func TestNodeDownProbeRejectsAReboot(t *testing.T) {
+	step := 0
+	p := nodeDownProbe{
+		interval: time.Millisecond,
+		timeout:  2 * time.Second,
+		confirms: 3,
+		status: func(context.Context) (*pve.NodeStatus, error) {
+			step++
+			if step == 1 {
+				return nil, errors.New("connection refused")
+			}
+			return &pve.NodeStatus{Uptime: 12}, nil
+		},
+	}
+	err := p.wait(context.Background(), "pve", 240_000)
+	if err == nil || !strings.Contains(err.Error(), "redémarré") {
+		t.Fatalf("un retour avec uptime plus bas doit être un redémarrage, pas un arrêt : %v", err)
+	}
+}
+
+func TestNodeDownProbeDoesNotTreatOneBlipAsOff(t *testing.T) {
+	step := 0
+	p := nodeDownProbe{
+		interval: time.Millisecond,
+		timeout:  40 * time.Millisecond,
+		confirms: 3,
+		status: func(context.Context) (*pve.NodeStatus, error) {
+			step++
+			if step == 1 {
+				return nil, errors.New("connection refused")
+			}
+			return &pve.NodeStatus{Uptime: 240_010}, nil
+		},
+	}
+	err := p.wait(context.Background(), "pve", 240_000)
+	if err == nil {
+		t.Fatal("une seule erreur puis un nœud vivant n'est pas une extinction")
+	}
+	if strings.Contains(err.Error(), "redémarré") {
+		t.Fatalf("un uptime qui n'a pas baissé n'est pas un redémarrage : %v", err)
+	}
+}
