@@ -45,6 +45,12 @@ var notDeclaredByTerraform = map[string]string{
 	"lxc snapshot create": "idem",
 	"lxc snapshot rm":     "idem",
 
+	// Le module Terraform ne déclare ni les options ni les règles du firewall.
+	// « vm firewall enable », lui, touche la carte réseau : il est gardé.
+	"vm firewall allow":   "les règles de firewall ne sont pas déclarées",
+	"vm firewall rm":      "idem",
+	"vm firewall disable": "les options de firewall ne sont pas déclarées, et la carte n'est pas touchée",
+
 	// `vm declare` écrit la DÉCLARATION elle-même, pas le nœud. La garde existe
 	// pour empêcher une écriture ponctuelle que le prochain « apply »
 	// effacerait ; ici, il n'y a rien à effacer — c'est l'entrée de Terraform
@@ -122,6 +128,7 @@ func managedRoutes() map[string]string {
 		// succeed rather than 404, and the test would be proving the wrong
 		// thing — that the node refused, not that pvecli did.
 		"PUT /api2/json/nodes/pve/qemu/210/config":                       "upid.json",
+		"PUT /api2/json/nodes/pve/qemu/210/resize":                       "upid.json",
 		"POST /api2/json/nodes/pve/qemu/210/clone":                       "upid.json",
 		"POST /api2/json/nodes/pve/qemu/210/template":                    "upid.json",
 		"POST /api2/json/nodes/pve/qemu/210/snapshot/avant-maj/rollback": "upid.json",
@@ -134,6 +141,7 @@ func managedRoutes() map[string]string {
 func TestManagedGuardCoversEveryDeclaredConfigurationWrite(t *testing.T) {
 	cases := map[string][]string{
 		"set":               {"vm", "set", "210", "--cores", "4"},
+		"resize":            {"vm", "resize", "210", "40G"},
 		"clone":             {"vm", "clone", "210", "--newid", "211"},
 		"template":          {"vm", "template", "210"},
 		"snapshot rollback": {"vm", "snapshot", "rollback", "210", "avant-maj"},

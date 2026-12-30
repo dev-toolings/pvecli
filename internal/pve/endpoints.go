@@ -68,6 +68,7 @@ var (
 	epQemuUpdate   = endpoint{"PUT", "/nodes/{node}/qemu/{vmid}/config"}
 	epQemuClone    = endpoint{"POST", "/nodes/{node}/qemu/{vmid}/clone"}
 	epQemuTemplate = endpoint{"POST", "/nodes/{node}/qemu/{vmid}/template"}
+	epQemuResize   = endpoint{"PUT", "/nodes/{node}/qemu/{vmid}/resize"}
 
 	epQemuMigratePre = endpoint{"GET", "/nodes/{node}/qemu/{vmid}/migrate"}
 	epQemuMigrate    = endpoint{"POST", "/nodes/{node}/qemu/{vmid}/migrate"}
@@ -121,8 +122,14 @@ var (
 	epLXCFwRules       = endpoint{"GET", "/nodes/{node}/lxc/{vmid}/firewall/rules"}
 	epLXCFwRuleCreate  = endpoint{"POST", "/nodes/{node}/lxc/{vmid}/firewall/rules"}
 	epLXCFwRuleDelete  = endpoint{"DELETE", "/nodes/{node}/lxc/{vmid}/firewall/rules/{pos}"}
+	epQemuFwOptions    = endpoint{"GET", "/nodes/{node}/qemu/{vmid}/firewall/options"}
+	epQemuFwOptionsSet = endpoint{"PUT", "/nodes/{node}/qemu/{vmid}/firewall/options"}
+	epQemuFwRules      = endpoint{"GET", "/nodes/{node}/qemu/{vmid}/firewall/rules"}
+	epQemuFwRuleCreate = endpoint{"POST", "/nodes/{node}/qemu/{vmid}/firewall/rules"}
+	epQemuFwRuleDelete = endpoint{"DELETE", "/nodes/{node}/qemu/{vmid}/firewall/rules/{pos}"}
 	// Firewall de l'hôte lui-même : demande Sys.Modify sur /nodes/{node}, là où
 	// les règles datacenter exigent Sys.Modify sur « / ».
+	epNodeFwOptions    = endpoint{"GET", "/nodes/{node}/firewall/options"}
 	epNodeFwRules      = endpoint{"GET", "/nodes/{node}/firewall/rules"}
 	epNodeFwRuleCreate = endpoint{"POST", "/nodes/{node}/firewall/rules"}
 	epNodeFwRuleDelete = endpoint{"DELETE", "/nodes/{node}/firewall/rules/{pos}"}
@@ -180,6 +187,11 @@ var (
 	// définition est répliquée dans /etc/pve, et « node » n'y est qu'un filtre
 	// d'exécution. Lecture = Sys.Audit sur /, écriture = Sys.Modify sur /.
 	// Voir internal/pve/backupjob.go.
+	// Lectures de « node audit » : qui a un second facteur, quel guest
+	// n'appartient à aucun job de sauvegarde.
+	epTFA         = endpoint{"GET", "/access/tfa"}
+	epNotBackedUp = endpoint{"GET", "/cluster/backup-info/not-backed-up"}
+
 	epBackupJobs   = endpoint{"GET", "/cluster/backup"}
 	epBackupJobNew = endpoint{"POST", "/cluster/backup"}
 	epBackupJob    = endpoint{"GET", "/cluster/backup/{id}"}
@@ -252,6 +264,7 @@ var AllEndpoints = []endpoint{
 	epQemuUpdate,
 	epQemuClone,
 	epQemuTemplate,
+	epQemuResize,
 	epQemuMigratePre,
 	epQemuMigrate,
 	epLXCMigratePre,
@@ -288,6 +301,14 @@ var AllEndpoints = []endpoint{
 	epLXCFwRules,
 	epLXCFwRuleCreate,
 	epLXCFwRuleDelete,
+	epQemuFwOptions,
+	epQemuFwOptionsSet,
+	epQemuFwRules,
+	epQemuFwRuleCreate,
+	epQemuFwRuleDelete,
+	epTFA,
+	epNotBackedUp,
+	epNodeFwOptions,
 	epNodeFwRules,
 	epNodeFwRuleCreate,
 	epNodeFwRuleDelete,

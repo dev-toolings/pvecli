@@ -832,6 +832,36 @@ terminal, `allow` and `rm` ask for confirmation; without one they run without `-
 like `lxc firewall`. Rules only filter once the datacenter firewall is on. Privilege:
 `Sys.Modify` on `/nodes/{node}`.
 
+**Hardening a node.** `node audit` reads, `node harden` changes:
+
+```sh
+pvecli node audit --ssh                        # firewall, second factor, tokens, backups, updates, sshd
+pvecli node harden --dry-run                   # reads the node, prints the plan and the script
+pvecli node harden --allow 10.8.0.0/24         # also let a VPN reach the web UI and SSH
+```
+
+`harden` turns on the datacenter firewall (inbound denied by default) and restricts SSH to
+keys. It works over SSH as root. Before any change it arms a timer on the node that restores
+the previous state after 3 minutes. pvecli then opens a new API connection and a new SSH
+connection, and disarms the timer only if both succeed. Networks added to the `management`
+IPSet stay. It refuses clusters and the nftables backend. Two-factor authentication stays a
+manual step in the web UI.
+
+`audit` reports `inconnu`, never `ok`, for anything the token cannot read. `PVEAuditor` on `/`
+covers most checks. It exits 0 even with alerts.
+
+**VM firewall.** Same commands as `lxc firewall`, with `--dry-run` and `--yes`:
+
+```sh
+pvecli vm firewall allow 100 --dport 22 --source 192.0.2.0/24   # open first
+pvecli vm firewall enable 100                                   # then deny the rest
+pvecli vm firewall show 100
+```
+
+`enable` sets `firewall=1` on every network card of the VM and keeps DHCP working. A VM owned
+by Terraform is refused: the next apply would reset the card. Add `firewall = true` to its
+`network_device` block instead.
+
 **Should I upgrade the node?**
 
 ```sh

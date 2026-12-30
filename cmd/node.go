@@ -27,7 +27,8 @@ toutes les autres commandes exigeront.`,
 		Args: usage(cobra.NoArgs),
 	}
 	c.AddCommand(newNodeListCmd(), newNodeShowCmd(), newNodeMemCmd(), newNodeRebootCmd(), newNodeNagCmd(),
-		newNodeRepoCmd(), newNodeUpdatesCmd(), newNodeUpgradeCmd(), newNodeSetupCmd(), newNodeFirewallCmd())
+		newNodeRepoCmd(), newNodeUpdatesCmd(), newNodeUpgradeCmd(), newNodeSetupCmd(), newNodeFirewallCmd(),
+		newNodeHardenCmd(), newNodeAuditCmd())
 	return c
 }
 
