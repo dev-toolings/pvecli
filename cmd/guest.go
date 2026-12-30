@@ -29,7 +29,7 @@ func newVMCmd() *cobra.Command {
 	}
 	c.AddCommand(newGuestListCmd(pve.TypeQEMU), newGuestShowCmd(pve.TypeQEMU))
 	c.AddCommand(statusCommands(pve.TypeQEMU)...)
-	c.AddCommand(newVMCreateCmd(), newGuestRemoveCmd(pve.TypeQEMU), newVMSetCmd())
+	c.AddCommand(newVMCreateCmd(), newGuestRemoveCmd(pve.TypeQEMU), newVMSetCmd(), newVMResizeCmd())
 	c.AddCommand(newVMCloneCmd(), newVMTemplateCmd())
 	c.AddCommand(newSnapshotCmd(pve.TypeQEMU), newVMAgentCmd(), newVMIPCmd(), newVMMemCmd())
 	c.AddCommand(newMigrateCmd(pve.TypeQEMU))

@@ -68,6 +68,7 @@ var (
 	epQemuUpdate   = endpoint{"PUT", "/nodes/{node}/qemu/{vmid}/config"}
 	epQemuClone    = endpoint{"POST", "/nodes/{node}/qemu/{vmid}/clone"}
 	epQemuTemplate = endpoint{"POST", "/nodes/{node}/qemu/{vmid}/template"}
+	epQemuResize   = endpoint{"PUT", "/nodes/{node}/qemu/{vmid}/resize"}
 
 	epQemuMigratePre = endpoint{"GET", "/nodes/{node}/qemu/{vmid}/migrate"}
 	epQemuMigrate    = endpoint{"POST", "/nodes/{node}/qemu/{vmid}/migrate"}
@@ -263,6 +264,7 @@ var AllEndpoints = []endpoint{
 	epQemuUpdate,
 	epQemuClone,
 	epQemuTemplate,
+	epQemuResize,
 	epQemuMigratePre,
 	epQemuMigrate,
 	epLXCMigratePre,

@@ -256,6 +256,7 @@ Verbes normalisés : `ls`, `show`, `create`, `update`, `rm`, plus des verbes de 
 | `pvecli vm migrate <vmid> --target` | `POST .../qemu/{id}/migrate` | **W** |
 | `pvecli vm rm <vmid>` | `DELETE .../qemu/{id}` | **W‼** |
 | `pvecli vm snapshot ls\|create\|rollback\|rm` | `GET/POST .../qemu/{id}/snapshot[...]` | R/**W** |
+| `pvecli vm resize <vmid> <taille>` | `PUT .../qemu/{id}/resize` | **W** |
 | `pvecli vm template <vmid>` | `POST .../qemu/{id}/template` | **W** |
 | `pvecli vm agent <vmid> ifaces` | `GET .../qemu/{id}/agent/network-get-interfaces` | R |
 | `pvecli lxc …` | idem sur `/nodes/{n}/lxc` | R/**W** |

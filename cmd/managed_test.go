@@ -128,6 +128,7 @@ func managedRoutes() map[string]string {
 		// succeed rather than 404, and the test would be proving the wrong
 		// thing — that the node refused, not that pvecli did.
 		"PUT /api2/json/nodes/pve/qemu/210/config":                       "upid.json",
+		"PUT /api2/json/nodes/pve/qemu/210/resize":                       "upid.json",
 		"POST /api2/json/nodes/pve/qemu/210/clone":                       "upid.json",
 		"POST /api2/json/nodes/pve/qemu/210/template":                    "upid.json",
 		"POST /api2/json/nodes/pve/qemu/210/snapshot/avant-maj/rollback": "upid.json",
@@ -140,6 +141,7 @@ func managedRoutes() map[string]string {
 func TestManagedGuardCoversEveryDeclaredConfigurationWrite(t *testing.T) {
 	cases := map[string][]string{
 		"set":               {"vm", "set", "210", "--cores", "4"},
+		"resize":            {"vm", "resize", "210", "40G"},
 		"clone":             {"vm", "clone", "210", "--newid", "211"},
 		"template":          {"vm", "template", "210"},
 		"snapshot rollback": {"vm", "snapshot", "rollback", "210", "avant-maj"},

@@ -39,6 +39,7 @@ de PVE **9.x** (le lab tourne en 9.2.2, pas en 8.x) ou via
 | `/nodes/{node}/qemu/{vmid}` | DELETE | `pvecli vm rm` | PVX-031 | 2026-07-31 | `pvesh usage` sur le nœud |
 | `/nodes/{node}/qemu/{vmid}/config` | PUT | `pvecli vm set` | PVX-026 | 2026-07-31 | `pvesh usage` sur le nœud |
 | `/nodes/{node}/qemu/{vmid}/clone` | POST | `pvecli vm clone` | PVX-024 | 2026-07-31 | `PVE::API2::Qemu::clone_vm`, lu dans le source du nœud |
+| `/nodes/{node}/qemu/{vmid}/resize` | PUT | `pvecli vm resize` | - | 2026-12-30 | [Schéma publié par Proxmox](https://pve.proxmox.com/pve-docs/api-viewer/), relu et exécuté sur le nœud |
 | `/nodes/{node}/qemu/{vmid}/template` | POST | `pvecli vm template` | PVX-027 | 2026-07-31 | `PVE::API2::Qemu` (`template`), lu dans le source du nœud |
 | `/nodes/{node}/qemu/{vmid}/snapshot` | GET · POST | `pvecli vm snapshot ls\|create` | PVX-028 | 2026-07-31 | `pvesh usage /nodes/pve/qemu/212/snapshot -v` |
 | `/nodes/{node}/qemu/{vmid}/snapshot/{name}/rollback` | POST | `pvecli vm snapshot rollback` | PVX-028 | 2026-07-31 | `pvesh usage` sur le nœud |

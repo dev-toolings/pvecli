@@ -268,6 +268,7 @@ func TestPathHelpersMatchTheirEndpoints(t *testing.T) {
 		ClonePath(TypeQEMU, "pve", 9001):       "/nodes/pve/qemu/9001/clone",
 		ClonePath(TypeLXC, "pve", 120):         "/nodes/pve/lxc/120/clone",
 		TemplatePath("pve", 9001):              "/nodes/pve/qemu/9001/template",
+		ResizePath("pve", 211):                 "/nodes/pve/qemu/211/resize",
 		ConfigPath(TypeQEMU, "pve", 211):       "/nodes/pve/qemu/211/config",
 		CreatePath(TypeLXC, "pve"):             "/nodes/pve/lxc",
 		DeletePath(TypeQEMU, "pve", 211):       "/nodes/pve/qemu/211",
