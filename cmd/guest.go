@@ -33,6 +33,7 @@ func newVMCmd() *cobra.Command {
 	c.AddCommand(newVMCloneCmd(), newVMTemplateCmd())
 	c.AddCommand(newSnapshotCmd(pve.TypeQEMU), newVMAgentCmd(), newVMIPCmd(), newVMMemCmd())
 	c.AddCommand(newMigrateCmd(pve.TypeQEMU))
+	c.AddCommand(newGuestFirewallCmd(pve.TypeQEMU))
 	c.AddCommand(newVMDeclareCmd())
 	return c
 }
@@ -49,7 +50,7 @@ func newLXCCmd() *cobra.Command {
 	c.AddCommand(newLXCCreateCmd(), newGuestRemoveCmd(pve.TypeLXC), newLXCSetCmd(), newLXCCloneCmd())
 	c.AddCommand(newMigrateCmd(pve.TypeLXC))
 	c.AddCommand(newLXCExecCmd())
-	c.AddCommand(newLXCFirewallCmd())
+	c.AddCommand(newGuestFirewallCmd(pve.TypeLXC))
 	c.AddCommand(newLXCDeclareCmd())
 	return c
 }

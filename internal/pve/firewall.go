@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -65,37 +66,72 @@ func (c *Client) ClusterFirewallEnabled(ctx context.Context) (bool, error) {
 	return o.Enable != 0, nil
 }
 
-// LXCFwOptions lit les options de firewall du conteneur.
-func (c *Client) LXCFwOptions(ctx context.Context, node string, vmid int) (*FwOptions, error) {
+// ClusterFwOptions lit les options du firewall datacenter.
+func (c *Client) ClusterFwOptions(ctx context.Context) (*FwOptions, error) {
 	var o FwOptions
-	if err := c.get(ctx, epLXCFwOptions, []string{node, strconv.Itoa(vmid)}, nil, &o); err != nil {
+	if err := c.get(ctx, epClusterFwOptions, nil, nil, &o); err != nil {
 		return nil, err
 	}
 	return &o, nil
 }
 
-// SetLXCFwOptions écrit les options passées (enable, policy_in, …).
-func (c *Client) SetLXCFwOptions(ctx context.Context, node string, vmid int, v url.Values) error {
-	return c.post(ctx, epLXCFwOptionsSet, []string{node, strconv.Itoa(vmid)}, v, nil)
+// NodeFirewallEnabled dit si l'hôte applique le firewall. L'absence de la clé
+// vaut 1 : c'est le défaut du schéma.
+func (c *Client) NodeFirewallEnabled(ctx context.Context, node string) (bool, error) {
+	var o struct {
+		Enable *flexInt `json:"enable"`
+	}
+	if err := c.get(ctx, epNodeFwOptions, []string{node}, nil, &o); err != nil {
+		return false, err
+	}
+	return o.Enable == nil || *o.Enable != 0, nil
 }
 
-// LXCFwRules liste les règles du conteneur, dans l'ordre où elles s'appliquent.
-func (c *Client) LXCFwRules(ctx context.Context, node string, vmid int) ([]FwRule, error) {
+// byKind choisit l'endpoint du type de guest : les deux familles ont les mêmes
+// routes de firewall, sous un préfixe différent.
+func byKind(kind GuestType, lxc, qemu endpoint) endpoint {
+	if kind == TypeLXC {
+		return lxc
+	}
+	return qemu
+}
+
+// GuestFwOptions lit les options de firewall du guest.
+func (c *Client) GuestFwOptions(ctx context.Context, node string, kind GuestType, vmid int) (*FwOptions, error) {
+	var o FwOptions
+	if err := c.get(ctx, byKind(kind, epLXCFwOptions, epQemuFwOptions), []string{node, strconv.Itoa(vmid)}, nil, &o); err != nil {
+		return nil, err
+	}
+	return &o, nil
+}
+
+// SetGuestFwOptions écrit les options passées (enable, policy_in, …).
+func (c *Client) SetGuestFwOptions(ctx context.Context, node string, kind GuestType, vmid int, v url.Values) error {
+	return c.post(ctx, byKind(kind, epLXCFwOptionsSet, epQemuFwOptionsSet), []string{node, strconv.Itoa(vmid)}, v, nil)
+}
+
+// GuestFwRules liste les règles du guest, dans l'ordre où elles s'appliquent.
+func (c *Client) GuestFwRules(ctx context.Context, node string, kind GuestType, vmid int) ([]FwRule, error) {
 	var r []FwRule
-	if err := c.get(ctx, epLXCFwRules, []string{node, strconv.Itoa(vmid)}, nil, &r); err != nil {
+	if err := c.get(ctx, byKind(kind, epLXCFwRules, epQemuFwRules), []string{node, strconv.Itoa(vmid)}, nil, &r); err != nil {
 		return nil, err
 	}
 	return r, nil
 }
 
-// AddLXCFwRule ajoute une règle. Les champs vont dans v (type, action, proto…).
-func (c *Client) AddLXCFwRule(ctx context.Context, node string, vmid int, v url.Values) error {
-	return c.post(ctx, epLXCFwRuleCreate, []string{node, strconv.Itoa(vmid)}, v, nil)
+// AddGuestFwRule ajoute une règle. Les champs vont dans v (type, action, proto…).
+func (c *Client) AddGuestFwRule(ctx context.Context, node string, kind GuestType, vmid int, v url.Values) error {
+	return c.post(ctx, byKind(kind, epLXCFwRuleCreate, epQemuFwRuleCreate), []string{node, strconv.Itoa(vmid)}, v, nil)
 }
 
-// DeleteLXCFwRule retire la règle à la position pos.
-func (c *Client) DeleteLXCFwRule(ctx context.Context, node string, vmid, pos int) error {
-	return c.del(ctx, epLXCFwRuleDelete, []string{node, strconv.Itoa(vmid), strconv.Itoa(pos)}, nil, nil)
+// DeleteGuestFwRule retire la règle à la position pos. Avec digest, PVE refuse
+// si les règles ont changé depuis leur lecture.
+func (c *Client) DeleteGuestFwRule(ctx context.Context, node string, kind GuestType, vmid, pos int, digest string) error {
+	v := url.Values{}
+	if digest != "" {
+		v.Set("digest", digest)
+	}
+	return c.del(ctx, byKind(kind, epLXCFwRuleDelete, epQemuFwRuleDelete), []string{node, strconv.Itoa(vmid), strconv.Itoa(pos)}, v, nil)
 }
 
 // NodeFwRules liste les règles du firewall de l'hôte, dans leur ordre d'application.
@@ -123,28 +159,52 @@ func (c *Client) DeleteNodeFwRule(ctx context.Context, node string, pos int, dig
 	return c.del(ctx, epNodeFwRuleDelete, []string{node, strconv.Itoa(pos)}, v, nil)
 }
 
-// SetLXCNICFirewall pose (ou retire) « firewall=1 » sur net0. Sans ce drapeau
-// sur l'interface, les règles du guest ne s'appliquent tout simplement pas :
-// c'est le point qu'on oublie et qui fait croire à un firewall inopérant.
-func (c *Client) SetLXCNICFirewall(ctx context.Context, node string, vmid int, on bool) (bool, error) {
-	var cfg map[string]any
-	if err := c.get(ctx, epLXCConfig, []string{node, strconv.Itoa(vmid)}, nil, &cfg); err != nil {
-		return false, err
-	}
-	net0, _ := cfg["net0"].(string)
-	if net0 == "" {
-		return false, fmt.Errorf("le conteneur %d n'a pas d'interface net0", vmid)
-	}
-	updated := withFirewallFlag(net0, on)
-	if updated == net0 {
-		return false, nil
+// NICFirewallChange calcule les interfaces à réécrire pour poser (ou retirer)
+// « firewall=1 ». Sans ce drapeau sur l'interface, les règles du guest ne
+// s'appliquent tout simplement pas : c'est le point qu'on oublie et qui fait
+// croire à un firewall inopérant.
+//
+// Un conteneur n'est traité que sur net0. Une VM l'est sur toutes ses
+// interfaces : une seule oubliée suffirait à contourner le filtrage.
+func NICFirewallChange(kind GuestType, cfg GuestConfig, on bool) (url.Values, error) {
+	if cfg.String("net0") == "" && (kind == TypeLXC || len(guestNICs(cfg)) == 0) {
+		return nil, fmt.Errorf("le guest n'a pas d'interface net0")
 	}
 	v := url.Values{}
-	v.Set("net0", updated)
-	if _, err := c.UpdateGuestConfig(ctx, node, TypeLXC, vmid, v); err != nil {
-		return false, err
+	for _, key := range guestNICs(cfg) {
+		if kind == TypeLXC && key != "net0" {
+			continue
+		}
+		if nic := cfg.String(key); withFirewallFlag(nic, on) != nic {
+			v.Set(key, withFirewallFlag(nic, on))
+		}
 	}
-	return true, nil
+	return v, nil
+}
+
+// UnfilteredNICs nomme les interfaces d'un guest sans « firewall=1 ».
+func UnfilteredNICs(cfg GuestConfig) []string {
+	var out []string
+	for _, key := range guestNICs(cfg) {
+		if nic := cfg.String(key); withFirewallFlag(nic, true) != nic {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
+// guestNICs rend les clés netN d'une configuration, triées.
+func guestNICs(cfg GuestConfig) []string {
+	var out []string
+	for key := range cfg {
+		if n, ok := strings.CutPrefix(key, "net"); ok {
+			if _, err := strconv.Atoi(n); err == nil {
+				out = append(out, key)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // withFirewallFlag renvoie l'option net0 avec firewall=0/1, en remplaçant le

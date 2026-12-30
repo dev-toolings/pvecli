@@ -45,6 +45,12 @@ var notDeclaredByTerraform = map[string]string{
 	"lxc snapshot create": "idem",
 	"lxc snapshot rm":     "idem",
 
+	// Le module Terraform ne déclare ni les options ni les règles du firewall.
+	// « vm firewall enable », lui, touche la carte réseau : il est gardé.
+	"vm firewall allow":   "les règles de firewall ne sont pas déclarées",
+	"vm firewall rm":      "idem",
+	"vm firewall disable": "les options de firewall ne sont pas déclarées, et la carte n'est pas touchée",
+
 	// `vm declare` écrit la DÉCLARATION elle-même, pas le nœud. La garde existe
 	// pour empêcher une écriture ponctuelle que le prochain « apply »
 	// effacerait ; ici, il n'y a rien à effacer — c'est l'entrée de Terraform

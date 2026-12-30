@@ -54,6 +54,12 @@ var (
 		"modifier sa configuration",
 		"modifie la ressource dans main.tf, puis : terraform apply",
 	}
+	// Le module déclare la carte réseau sans « firewall » : l'apply suivant
+	// remettrait firewall=0, et la VM cesserait d'être filtrée sans rien dire.
+	opNICFirewall = managedOp{
+		"poser firewall=1 sur ses interfaces",
+		"ajoute « firewall = true » au bloc network_device de la ressource, puis :\n     terraform apply, et relance cette commande",
+	}
 	opDestroy = managedOp{
 		"le détruire",
 		"terraform destroy -target=…",

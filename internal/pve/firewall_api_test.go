@@ -77,14 +77,14 @@ func TestClusterFirewallEnabled(t *testing.T) {
 	}
 }
 
-func TestLXCFwOptionsReadsPolicies(t *testing.T) {
+func TestGuestFwOptionsReadsPolicies(t *testing.T) {
 	c, calls := fwServer(t, func(*http.Request) string {
 		return `{"data":{"enable":1,"policy_in":"DROP","policy_out":"ACCEPT"}}`
 	})
 
-	opts, err := c.LXCFwOptions(context.Background(), "pve", 221)
+	opts, err := c.GuestFwOptions(context.Background(), "pve", TypeLXC, 221)
 	if err != nil {
-		t.Fatalf("LXCFwOptions: %v", err)
+		t.Fatalf("GuestFwOptions: %v", err)
 	}
 	if opts.Enable != 1 || opts.PolicyIn != "DROP" || opts.PolicyOut != "ACCEPT" {
 		t.Fatalf("options = %+v", opts)
@@ -95,15 +95,15 @@ func TestLXCFwOptionsReadsPolicies(t *testing.T) {
 	}
 }
 
-func TestSetLXCFwOptionsUsesPUT(t *testing.T) {
+func TestSetGuestFwOptionsUsesPUT(t *testing.T) {
 	// PVE distingue POST et PUT sur cette route : un POST n'y modifie rien.
 	c, calls := fwServer(t, func(*http.Request) string { return `{"data":null}` })
 
 	v := url.Values{}
 	v.Set("enable", "1")
 	v.Set("policy_in", "DROP")
-	if err := c.SetLXCFwOptions(context.Background(), "pve", 221, v); err != nil {
-		t.Fatalf("SetLXCFwOptions: %v", err)
+	if err := c.SetGuestFwOptions(context.Background(), "pve", TypeLXC, 221, v); err != nil {
+		t.Fatalf("SetGuestFwOptions: %v", err)
 	}
 
 	call := lastCall(t, calls)
@@ -115,7 +115,7 @@ func TestSetLXCFwOptionsUsesPUT(t *testing.T) {
 	}
 }
 
-func TestLXCFwRulesKeepsOrder(t *testing.T) {
+func TestGuestFwRulesKeepsOrder(t *testing.T) {
 	// L'ordre EST la sémantique d'un firewall : la première règle qui matche
 	// gagne. Un tri, une inversion, et ce qui passe change.
 	c, _ := fwServer(t, func(*http.Request) string {
@@ -125,9 +125,9 @@ func TestLXCFwRulesKeepsOrder(t *testing.T) {
 		]}`
 	})
 
-	rules, err := c.LXCFwRules(context.Background(), "pve", 221)
+	rules, err := c.GuestFwRules(context.Background(), "pve", TypeLXC, 221)
 	if err != nil {
-		t.Fatalf("LXCFwRules: %v", err)
+		t.Fatalf("GuestFwRules: %v", err)
 	}
 	if len(rules) != 2 {
 		t.Fatalf("%d règles, attendu 2", len(rules))
@@ -190,15 +190,15 @@ func TestNodeFwRulesPathsAndOrder(t *testing.T) {
 	}
 }
 
-func TestAddAndDeleteLXCFwRule(t *testing.T) {
+func TestAddAndDeleteGuestFwRule(t *testing.T) {
 	c, calls := fwServer(t, func(*http.Request) string { return `{"data":null}` })
 
 	v := url.Values{}
 	v.Set("type", "in")
 	v.Set("action", "ACCEPT")
 	v.Set("dport", "7700")
-	if err := c.AddLXCFwRule(context.Background(), "pve", 221, v); err != nil {
-		t.Fatalf("AddLXCFwRule: %v", err)
+	if err := c.AddGuestFwRule(context.Background(), "pve", TypeLXC, 221, v); err != nil {
+		t.Fatalf("AddGuestFwRule: %v", err)
 	}
 	call := lastCall(t, calls)
 	if call.method != http.MethodPost || call.path != "/api2/json/nodes/pve/lxc/221/firewall/rules" {
@@ -208,8 +208,8 @@ func TestAddAndDeleteLXCFwRule(t *testing.T) {
 		t.Fatalf("corps = %v", call.form)
 	}
 
-	if err := c.DeleteLXCFwRule(context.Background(), "pve", 221, 3); err != nil {
-		t.Fatalf("DeleteLXCFwRule: %v", err)
+	if err := c.DeleteGuestFwRule(context.Background(), "pve", TypeLXC, 221, 3, ""); err != nil {
+		t.Fatalf("DeleteGuestFwRule: %v", err)
 	}
 	// La position va dans le CHEMIN, pas dans le corps. Une règle supprimée au
 	// mauvais index, c'est une porte laissée ouverte sans que rien ne le dise.
@@ -219,66 +219,61 @@ func TestAddAndDeleteLXCFwRule(t *testing.T) {
 	}
 }
 
-func TestSetLXCNICFirewallPreservesTheRestOfNet0(t *testing.T) {
+func TestNICFirewallChangePreservesTheRestOfNet0(t *testing.T) {
 	// Le piège : net0 porte aussi le bridge, la MAC, l'IP et la passerelle.
 	// Réécrire l'option en n'y mettant que le drapeau couperait le réseau du
 	// conteneur — depuis l'hyperviseur, sans moyen d'y revenir.
 	const net0 = "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:00:00:01,ip=192.168.1.221/24,gw=192.168.1.1"
-
-	c, calls := fwServer(t, func(r *http.Request) string {
-		if r.Method == http.MethodGet {
-			return `{"data":{"net0":"` + net0 + `"}}`
-		}
-		return `{"data":"UPID:pve:0000:task"}`
-	})
-
-	changed, err := c.SetLXCNICFirewall(context.Background(), "pve", 221, true)
+	v, err := NICFirewallChange(TypeLXC, GuestConfig{"net0": net0, "net1": "name=eth1,bridge=vmbr1"}, true)
 	if err != nil {
-		t.Fatalf("SetLXCNICFirewall: %v", err)
+		t.Fatal(err)
 	}
-	if !changed {
-		t.Fatal("net0 n'avait pas de drapeau : un changement devait être signalé")
+	if v.Get("net0") != net0+",firewall=1" || len(v) != 1 {
+		t.Fatalf("changement = %v", v)
 	}
+}
 
-	sent := lastCall(t, calls).form.Get("net0")
-	if !strings.Contains(sent, "firewall=1") {
-		t.Fatalf("firewall=1 absent : %q", sent)
+// Une VM à deux cartes dont une seule serait filtrée resterait joignable par
+// l'autre.
+func TestNICFirewallChangeCoversEveryVMInterface(t *testing.T) {
+	cfg := GuestConfig{
+		"net0": "virtio=BC:24:11:00:00:01,bridge=vmbr0,firewall=1", "net1": "virtio=BC:24:11:00:00:02,bridge=vmbr1",
+		"name": "vm", "nets": "x",
 	}
-	for _, keep := range []string{"bridge=vmbr0", "hwaddr=BC:24:11:00:00:01", "ip=192.168.1.221/24", "gw=192.168.1.1"} {
-		if !strings.Contains(sent, keep) {
-			t.Fatalf("%q perdu dans la réécriture : %q", keep, sent)
+	v, err := NICFirewallChange(TypeQEMU, cfg, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v) != 1 || v.Get("net1") != "virtio=BC:24:11:00:00:02,bridge=vmbr1,firewall=1" {
+		t.Fatalf("changement = %v", v)
+	}
+	if got := UnfilteredNICs(cfg); len(got) != 1 || got[0] != "net1" {
+		t.Fatalf("interfaces non filtrées = %v", got)
+	}
+}
+
+func TestNICFirewallChangeRefusesAGuestWithoutInterface(t *testing.T) {
+	for _, kind := range []GuestType{TypeLXC, TypeQEMU} {
+		if _, err := NICFirewallChange(kind, GuestConfig{}, true); err == nil || !strings.Contains(err.Error(), "net0") {
+			t.Fatalf("%s sans interface : %v", kind, err)
 		}
 	}
 }
 
-func TestSetLXCNICFirewallIsIdempotent(t *testing.T) {
-	// Drapeau déjà posé : ne rien écrire. Un PUT inutile sur la config d'un
-	// guest n'est pas gratuit — il passe par une tâche PVE, qui verrouille.
-	c, calls := fwServer(t, func(*http.Request) string {
-		return `{"data":{"net0":"name=eth0,bridge=vmbr0,firewall=1"}}`
-	})
-
-	changed, err := c.SetLXCNICFirewall(context.Background(), "pve", 221, true)
-	if err != nil {
-		t.Fatalf("SetLXCNICFirewall: %v", err)
+func TestGuestFirewallUsesTheQemuRoutes(t *testing.T) {
+	c, calls := fwServer(t, func(*http.Request) string { return `{"data":null}` })
+	ctx := context.Background()
+	if err := c.SetGuestFwOptions(ctx, "pve", TypeQEMU, 100, url.Values{"enable": {"1"}}); err != nil {
+		t.Fatal(err)
 	}
-	if changed {
-		t.Fatal("le drapeau était déjà posé : aucun changement à signaler")
+	if call := lastCall(t, calls); call.method != http.MethodPut || call.path != "/api2/json/nodes/pve/qemu/100/firewall/options" {
+		t.Fatalf("%s %s", call.method, call.path)
 	}
-	if n := len(*calls); n != 1 {
-		t.Fatalf("%d requêtes, attendu 1 (la lecture seule)", n)
+	if err := c.DeleteGuestFwRule(ctx, "pve", TypeQEMU, 100, 2, "abc"); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestSetLXCNICFirewallRefusesAContainerWithoutNet0(t *testing.T) {
-	c, _ := fwServer(t, func(*http.Request) string { return `{"data":{}}` })
-
-	_, err := c.SetLXCNICFirewall(context.Background(), "pve", 221, true)
-	if err == nil {
-		t.Fatal("un conteneur sans net0 doit être refusé, pas silencieusement ignoré")
-	}
-	if !strings.Contains(err.Error(), "net0") {
-		t.Fatalf("l'erreur doit nommer l'interface manquante : %v", err)
+	if call := lastCall(t, calls); call.method != http.MethodDelete || call.path != "/api2/json/nodes/pve/qemu/100/firewall/rules/2" {
+		t.Fatalf("%s %s", call.method, call.path)
 	}
 }
 
@@ -379,15 +374,14 @@ func TestFirewallCallsPropagateAPIErrors(t *testing.T) {
 
 	for name, call := range map[string]func() error{
 		"ClusterFirewallEnabled": func() error { _, e := c.ClusterFirewallEnabled(ctx); return e },
-		"LXCFwOptions":           func() error { _, e := c.LXCFwOptions(ctx, "pve", 221); return e },
-		"LXCFwRules":             func() error { _, e := c.LXCFwRules(ctx, "pve", 221); return e },
-		"SetLXCFwOptions":        func() error { return c.SetLXCFwOptions(ctx, "pve", 221, url.Values{}) },
-		"AddLXCFwRule":           func() error { return c.AddLXCFwRule(ctx, "pve", 221, url.Values{}) },
-		"DeleteLXCFwRule":        func() error { return c.DeleteLXCFwRule(ctx, "pve", 221, 0) },
+		"GuestFwOptions":         func() error { _, e := c.GuestFwOptions(ctx, "pve", TypeLXC, 221); return e },
+		"GuestFwRules":           func() error { _, e := c.GuestFwRules(ctx, "pve", TypeLXC, 221); return e },
+		"SetGuestFwOptions":      func() error { return c.SetGuestFwOptions(ctx, "pve", TypeLXC, 221, url.Values{}) },
+		"AddGuestFwRule":         func() error { return c.AddGuestFwRule(ctx, "pve", TypeLXC, 221, url.Values{}) },
+		"DeleteGuestFwRule":      func() error { return c.DeleteGuestFwRule(ctx, "pve", TypeLXC, 221, 0, "") },
 		"NodeFwRules":            func() error { _, e := c.NodeFwRules(ctx, "pve"); return e },
 		"AddNodeFwRule":          func() error { return c.AddNodeFwRule(ctx, "pve", url.Values{}) },
 		"DeleteNodeFwRule":       func() error { return c.DeleteNodeFwRule(ctx, "pve", 0, "abc") },
-		"SetLXCNICFirewall":      func() error { _, e := c.SetLXCNICFirewall(ctx, "pve", 221, true); return e },
 		"IPSets":                 func() error { _, e := c.IPSets(ctx); return e },
 		"IPSetEntries":           func() error { _, e := c.IPSetEntries(ctx, "x"); return e },
 		"CreateIPSet":            func() error { return c.CreateIPSet(ctx, "x", "") },

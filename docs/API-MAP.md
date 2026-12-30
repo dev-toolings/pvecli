@@ -62,10 +62,16 @@ de PVE **9.x** (le lab tourne en 9.2.2, pas en 8.x) ou via
 | `/nodes/{node}/lxc/{vmid}/clone` | POST | `pvecli lxc clone` | PVX-030 | 2026-07-31 | `pvesh usage /nodes/pve/lxc/100/clone -v` |
 | `/nodes/{node}/lxc/{vmid}/termproxy` | POST | `pvecli lxc exec` (amorçage) | PVX-074 | 2026-08-01 | rend `{user, ticket, port}` — LXC n'a pas d'`agent/exec` ; la console est le seul canal vers l'intérieur (`PVE::API2::LXC::Status::termproxy`) |
 | `/nodes/{node}/lxc/{vmid}/vncwebsocket` | GET | `pvecli lxc exec` (PTY) | PVX-074 | 2026-08-01 | websocket ; 1er message `user:ticket\n` → `OK`, puis entrée framée `0:len:data`, sortie brute du PTY |
-| `/cluster/firewall/options` | GET | `pvecli lxc firewall show` (avertissement) | PVX-075 | 2026-08-01 | `enable` datacenter : sans lui, aucun firewall guest ne filtre — d'où l'avertissement |
+| `/cluster/firewall/options` | GET | `pvecli lxc\|vm firewall show` (avertissement), `node audit` | PVX-075 | 2026-08-01 | `enable` datacenter : sans lui, aucun firewall guest ne filtre — d'où l'avertissement |
 | `/nodes/{node}/lxc/{vmid}/firewall/options` | GET · PUT | `pvecli lxc firewall show\|enable\|disable` | PVX-075 | 2026-08-01 | `enable`, `policy_in`, `policy_out` ; `PVE::API2::Firewall::CT` |
 | `/nodes/{node}/lxc/{vmid}/firewall/rules` | GET · POST | `pvecli lxc firewall rules\|allow` | PVX-075 | 2026-08-01 | règle : `type=in action=ACCEPT proto dport source enable` |
 | `/nodes/{node}/lxc/{vmid}/firewall/rules/{pos}` | DELETE | `pvecli lxc firewall rm` | PVX-075 | 2026-08-01 | supprime la règle à la position `pos` |
+| `/nodes/{node}/qemu/{vmid}/firewall/options` | GET · PUT | `pvecli vm firewall show\|enable\|disable`, `node audit` | hors PRD | 2026-12-30 | `docs/schema-snapshots/9.2.6-node.json` ; `dhcp` vaut 0 par défaut, d'où `dhcp=1` posé par `enable` |
+| `/nodes/{node}/qemu/{vmid}/firewall/rules` | GET · POST | `pvecli vm firewall show\|allow` | hors PRD | 2026-12-30 | `docs/schema-snapshots/9.2.6-node.json` |
+| `/nodes/{node}/qemu/{vmid}/firewall/rules/{pos}` | DELETE | `pvecli vm firewall rm` | hors PRD | 2026-12-30 | `docs/schema-snapshots/9.2.6-node.json` ; `digest` refuse une position périmée |
+| `/nodes/{node}/firewall/options` | GET | `pvecli node audit` | hors PRD | 2026-12-30 | `docs/schema-snapshots/9.2.6-node.json` ; `enable` vaut 1 par défaut |
+| `/access/tfa` | GET | `pvecli node audit` | hors PRD | 2026-12-30 | `docs/schema-snapshots/9.2.6-node.json` |
+| `/cluster/backup-info/not-backed-up` | GET | `pvecli node audit` | hors PRD | 2026-12-30 | `docs/schema-snapshots/9.2.6-node.json` |
 | `/nodes/{node}/firewall/rules` | GET · POST | `pvecli node firewall ls\|allow` | hors PRD | 2026-12-13 | règles de l'hôte ; écriture : `Sys.Modify` sur `/nodes/{node}`, pas sur `/` |
 | `/nodes/{node}/firewall/rules/{pos}` | DELETE | `pvecli node firewall rm` | hors PRD | 2026-12-13 | supprime la règle de l'hôte à la position `pos` |
 | `/cluster/firewall/ipset` | GET · POST | `pvecli fw ipset ls\|create` | PVX-075 | 2026-08-01 | set d'IP réutilisable au niveau datacenter |

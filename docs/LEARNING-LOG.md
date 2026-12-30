@@ -1680,3 +1680,17 @@ signalé comme édité à la main.
 catalogue. Et quand elle ne peut pas être connue, le défaut honnête est `null`,
 qui échoue fort, pas une adresse plausible, qui échoue en silence trente jours
 plus tard.
+
+## 2026-12-30 : le firewall d'une VM déclarée se perd au prochain apply
+
+**Le fait.** Le module Terraform déclare `network_device { bridge = var.bridge }`,
+sans `firewall`. Le défaut du provider est `false`. Poser `firewall=1` par l'API
+sur une VM taguée `managed` tiendrait donc jusqu'au prochain `terraform apply`,
+qui le retirerait. Le firewall du guest resterait affiché « actif », sans filtrer.
+
+**Ce qui a été fait.** `vm firewall enable` passe par la garde de propriété et
+renvoie vers `firewall = true` dans la ressource. `lxc firewall enable` garde son
+comportement et n'a pas cette garde.
+
+**Règle retenue.** Avant d'écrire une option par l'API, regarder si Terraform
+déclare l'objet qui la porte, même quand l'option elle-même n'y figure pas.
