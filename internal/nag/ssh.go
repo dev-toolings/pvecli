@@ -66,6 +66,15 @@ func (s SSH) Run(ctx context.Context, script string, stdout, stderr io.Writer) e
 	return s.run(ctx, script, stdout, stderr, nil)
 }
 
+// RunFresh runs script over a NEW connection, authenticated by a key. A shared
+// ControlMaster socket would answer even when the node no longer accepts
+// anyone, which proves nothing after a firewall or sshd change.
+func (s SSH) RunFresh(ctx context.Context, script string, stdout io.Writer) error {
+	return s.run(ctx, script, stdout, nil, []string{
+		"-o", "ControlPath=none", "-o", "PreferredAuthentications=publickey",
+	})
+}
+
 // VerifyIdentity checks that the advertised public key completed OpenSSH
 // authentication, even when an existing SSH config offers other keys.
 func (s SSH) VerifyIdentity(ctx context.Context, script, fingerprint string) error {
